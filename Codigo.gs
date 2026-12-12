@@ -3,28 +3,35 @@
  * Pega este código en Extensiones > Apps Script (reemplaza todo) y cambia la CLAVE.
  * Luego: Implementar > Nueva implementación > Aplicación web,
  *   Ejecutar como: Yo · Quién tiene acceso: Cualquier persona.
+ * Si ya estaba publicado: Implementar > Administrar implementaciones > lápiz > Nueva versión.
  */
-const CLAVE = 'CAMBIA-ESTA-CLAVE';   // la misma que escribirán Diego y Ali en la app
+const CLAVE = 'CAMBIA-ESTA-CLAVE';   // la misma que escribirán Diego y Ali en la app (larga, mejor)
 
 const COLS = ['id', 'fecha', 'ambiente', 'tipo', 'persona', 'categoria', 'monto', 'detalle', 'creado'];
 const NOMBRES = { casa: 'Casa', diego: 'Diego', ali: 'Ali', gasto: 'Gasto', aporte: 'Aporte' };
 
-function doGet(e) {
-  if ((e.parameter.clave || '') !== CLAVE) return salida_({ error: 'clave' });
-  return salida_({ movs: leerMovs_(), cfg: leerCfg_() });
+// Abrir la URL en el navegador solo confirma que el script funciona. No muestra datos.
+function doGet() {
+  return ContentService.createTextOutput('Finanzas en pareja: el script está funcionando.');
 }
 
+// Todo pasa por POST: así la clave nunca va en la URL.
 function doPost(e) {
   let b;
   try { b = JSON.parse(e.postData.contents); } catch (err) { return salida_({ error: 'formato' }); }
-  if (b.clave !== CLAVE) return salida_({ error: 'clave' });
+  if (CLAVE === 'CAMBIA-ESTA-CLAVE') return salida_({ error: 'configura' });
+  if (!b || b.clave !== CLAVE) return salida_({ error: 'clave' });
+
+  if (b.op === 'get') return salida_({ movs: leerMovs_(), cfg: leerCfg_() });
+
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  if (!lock.tryLock(20000)) return salida_({ error: 'ocupado' });
   try {
     if (b.op === 'set') guardarMov_(b.m);
     else if (b.op === 'del') borrarMov_(String(b.id));
     else if (b.op === 'cfg') guardarCfg_(b.cfg || {});
     else return salida_({ error: 'op' });
+    SpreadsheetApp.flush();
     return salida_({ ok: true });
   } finally {
     lock.releaseLock();
@@ -54,6 +61,16 @@ function texto_(v) {
   return String(v == null ? '' : v);
 }
 
+// Lee montos escritos a mano en la hoja: "12,50", "S/ 1,250.50", "1.250,50", "1,250".
+function num_(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  let s = String(v == null ? '' : v).replace(/[^\d.,-]/g, '');
+  const c = s.lastIndexOf(','), p = s.lastIndexOf('.');
+  if (c > p && !(p < 0 && /,\d{3}$/.test(s))) s = s.replace(/\./g, '').replace(',', '.');
+  else s = s.replace(/,/g, '');
+  return Number(s) || 0;
+}
+
 function leerMovs_() {
   const v = movsHoja_().getDataRange().getValues();
   const out = [];
@@ -63,7 +80,7 @@ function leerMovs_() {
     out.push({
       id: String(r[0]), fecha: texto_(r[1]),
       amb: texto_(r[2]).toLowerCase(), tipo: texto_(r[3]).toLowerCase(), persona: texto_(r[4]).toLowerCase(),
-      cat: texto_(r[5]), monto: Number(r[6]) || 0, desc: texto_(r[7]), creado: Number(r[8]) || 0
+      cat: texto_(r[5]), monto: Math.round(num_(r[6]) * 100) / 100, desc: texto_(r[7]), creado: Number(r[8]) || 0
     });
   }
   return out;
@@ -71,7 +88,7 @@ function leerMovs_() {
 
 function fila_(m) {
   return [String(m.id), String(m.fecha), NOMBRES[m.amb] || m.amb, NOMBRES[m.tipo] || m.tipo,
-          NOMBRES[m.persona] || m.persona, m.cat || '', Number(m.monto) || 0, m.desc || '', Number(m.creado) || Date.now()];
+          NOMBRES[m.persona] || m.persona, m.cat || '', num_(m.monto), m.desc || '', Number(m.creado) || Date.now()];
 }
 
 function buscar_(h, id) {
@@ -85,7 +102,7 @@ function guardarMov_(m) {
   const h = movsHoja_();
   const n = buscar_(h, String(m.id));
   const rango = n ? h.getRange(n, 1, 1, COLS.length) : h.getRange(h.getLastRow() + 1, 1, 1, COLS.length);
-  rango.offset(0, 1, 1, 1).setNumberFormat('@'); // la fecha se guarda como texto AAAA-MM-DD
+  rango.offset(0, 0, 1, 2).setNumberFormat('@'); // id y fecha (AAAA-MM-DD) se guardan como texto
   rango.setValues([fila_(m)]);
 }
 
@@ -98,13 +115,13 @@ function borrarMov_(id) {
 function leerCfg_() {
   const v = cfgHoja_().getDataRange().getValues();
   const o = {};
-  for (let i = 1; i < v.length; i++) if (v[i][0]) o[String(v[i][0])] = Number(v[i][1]) || 0;
+  for (let i = 1; i < v.length; i++) if (v[i][0]) o[String(v[i][0])] = num_(v[i][1]);
   return o;
 }
 
 function guardarCfg_(c) {
   const h = cfgHoja_();
-  const filas = Object.keys(c).map(k => [k, Number(c[k]) || 0]);
+  const filas = Object.keys(c).map(k => [k, num_(c[k])]);
   if (h.getLastRow() > 1) h.getRange(2, 1, h.getLastRow() - 1, 2).clearContent();
   if (filas.length) h.getRange(2, 1, filas.length, 2).setValues(filas);
 }

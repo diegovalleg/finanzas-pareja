@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b5d63">
 <title>Finanzas en pareja</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Finanzas">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="claude:search" content="Una app para que una pareja registre y vea juntos sus gastos: una cuenta común con los aportes de cada uno y los gastos de la casa por categoría, y una sección personal para cada uno, visible para ambos. Tiene navegación inferior en el celular, un botón para agregar gastos rápido, totales del mes, saldo de la cuenta común y barras por categoría. Parecido a un presupuesto familiar o una libreta de gastos compartida.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -231,7 +238,7 @@ const CAT_CASA=[['Alquiler y servicios','zap'],['Comida y casa','cart'],['Deudas
 const CAT_PER=[['Comida fuera','food'],['Transporte','bus'],['Ropa y cuidado personal','shirt'],['Salidas y gustos','star'],['Salud','heart'],['Suscripciones y celular','phone'],['Regalos','gift'],['Otros','dots']];
 const CAT_IC=Object.fromEntries([...CAT_CASA,...CAT_PER,['Aporte','wallet']]);
 const P={diego:{n:'Diego',c:'var(--d)'},ali:{n:'Ali',c:'var(--a)'}};
-const DEF={ingDiego:2180,ingAli:2900,metaCasa:3500,presDiego:0,presAli:0};
+const DEF={ingDiego:0,ingAli:0,metaCasa:0,presDiego:0,presAli:0}; // los montos reales se ponen en Ajustes, no aquí
 const VIEWS=[['resumen','Resumen','resumen'],['casa','Casa','casa'],['diego','Diego','user'],['ali','Ali','user'],['ajustes','Ajustes','ajustes']];
 
 const fmt=n=>'S/ '+(Math.round((+n||0)*100)/100).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -255,23 +262,85 @@ function artifactStore(db,done){
   db.doc('config/main').onSnapshot(s=>{if(s.exists)cfg={...DEF,...s.data()};gc=true;ready();if(loaded)soft()},()=>{gc=true;ready()});
   return{mode:'artifact',set:m=>db.doc('movs/'+m.id).set(m),del:id=>db.doc('movs/'+id).delete(),cfg:c=>db.doc('config/main').set(c)};
 }
-async function sheetStore(done){
-  const post=async body=>{const r=await fetch(SHEETS_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,clave:st.clave})});const j=await r.json();if(!j.ok)throw new Error(j.error||'error');return j};
-  let busy=0,last=0;
-  const w=async f=>{busy++;last=Date.now();try{await f()}finally{busy--;last=Date.now()}};
-  const st={mode:'sheets',clave:ls.get('fp_clave',''),
-    set:m=>w(()=>post({op:'set',m})),del:id=>w(()=>post({op:'del',id})),cfg:c=>w(()=>post({op:'cfg',cfg:c})),
-    logout:async()=>{ls.set('fp_clave','');location.reload()},
-    login:async clave=>{ls.set('fp_clave',clave);location.reload();return{}}};
-  store=st;
-  const leer=async()=>{const r=await fetch(SHEETS_URL+'?clave='+encodeURIComponent(st.clave));return r.json()};
-  const aplicar=j=>{movs=new Map((j.movs||[]).map(x=>[x.id,x]));cfg={...DEF,...(j.cfg||{})}};
-  if(!st.clave){needLogin=true;done();return st}
-  const j=await leer();
-  if(j.error==='clave'){ls.set('fp_clave','');st.denied=true;needLogin=true;done();return st}
-  aplicar(j);done();
-  const sync=async()=>{if(busy||Date.now()-last<4000||document.hidden)return;try{const n=await leer();if(!n.error&&!busy&&Date.now()-last>=4000){aplicar(n);soft()}}catch{}};
-  setInterval(sync,30000);document.addEventListener('visibilitychange',sync);
+/* Google Sheets con cola de cambios pendientes:
+   - Cada cambio entra a una cola guardada en el dispositivo y se sube en orden.
+   - Si no hay conexión, la cola espera y se reintenta sola (nada se pierde al cerrar la app).
+   - La última copia de la hoja queda en caché: la app abre al instante, aun sin internet. */
+function sheetStore(){
+  const st={mode:'sheets',clave:ls.get('fp_clave','')};
+  let cola=[];try{cola=JSON.parse(ls.get('fp_cola','[]'))||[]}catch{}
+  let online=null,flushing=false,reading=false,gen=0,falla='';
+  const guardarCola=()=>ls.set('fp_cola',JSON.stringify(cola));
+  const llamar=async body=>{
+    const ac=new AbortController(),t=setTimeout(()=>ac.abort(),15000);
+    try{const r=await fetch(SHEETS_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,clave:st.clave}),signal:ac.signal});return await r.json()}
+    finally{clearTimeout(t)}
+  };
+  const cambios=n=>n+' '+(n===1?'cambio':'cambios');
+  const pintar=()=>{
+    if(needLogin)return;
+    const n=cola.length;
+    if(falla)estado(falla);
+    else if(online===false)estado(n?`Sin conexión · ${cambios(n)} por subir`:'Sin conexión: mostrando lo último guardado');
+    else if(n)estado(`Subiendo ${cambios(n)}…`);
+    else if(online)estado('Conectado a Google Sheets',true);
+  };
+  const aplicar=j=>{
+    movs=new Map((j.movs||[]).map(x=>[x.id,x]));cfg={...DEF,...(j.cfg||{})};
+    for(const c of cola){if(c.op==='set')movs.set(c.m.id,c.m);else if(c.op==='del')movs.delete(c.id);else if(c.op==='cfg')cfg={...cfg,...c.cfg}}
+  };
+  const sinClave=()=>{ls.set('fp_clave','');st.clave='';st.denied=true;needLogin=true;estado('Escribe la clave para ver los datos');render()};
+  const errorServidor=j=>{
+    if(j.error==='clave'){sinClave();return true}
+    if(j.error==='configura'){falla='Falta cambiar la CLAVE en Codigo.gs';return true}
+    return false;
+  };
+  async function flush(){
+    if(flushing||!st.clave)return;flushing=true;
+    try{
+      while(cola.length&&st.clave){
+        const c=cola[0];let j;
+        try{j=await llamar({op:c.op,m:c.m,id:c.id,cfg:c.cfg})}catch{online=false;break}
+        online=true;
+        if(errorServidor(j)||j.error==='ocupado')break;
+        cola=cola.filter(x=>x.u!==c.u);gen++;guardarCola();
+        if(j.ok)alCache(c);
+        if(!j.ok)aviso('Un cambio no se pudo guardar en la hoja.');
+      }
+    }finally{flushing=false;pintar()}
+  }
+  async function leer(){
+    if(reading||!st.clave)return false;reading=true;const g=gen;
+    try{
+      const j=await llamar({op:'get'});online=true;
+      if(errorServidor(j)||j.error)return false;
+      falla='';
+      ls.set('fp_cache',JSON.stringify({movs:j.movs||[],cfg:j.cfg||{}}));
+      if(g!==gen)return false; // se subió algo mientras leíamos: esperar la próxima lectura
+      aplicar(j);return true;
+    }catch{online=false;return false}
+    finally{reading=false;pintar()}
+  }
+  // Lo que ya se subió también entra a la copia guardada, para que esté si se recarga sin internet.
+  const alCache=c=>{
+    let k;try{k=JSON.parse(ls.get('fp_cache','null'))}catch{}k=k||{movs:[],cfg:{}};
+    if(c.op==='set')k.movs=[...k.movs.filter(x=>x.id!==c.m.id),c.m];
+    else if(c.op==='del')k.movs=k.movs.filter(x=>x.id!==c.id);
+    else if(c.op==='cfg')k.cfg={...k.cfg,...c.cfg};
+    ls.set('fp_cache',JSON.stringify(k));
+  };
+  const encolar=c=>{c.u=Date.now().toString(36)+Math.random().toString(36).slice(2,6);cola.push(c);guardarCola();pintar();flush()};
+  Object.assign(st,{
+    set:async m=>encolar({op:'set',m}),
+    del:async id=>encolar({op:'del',id}),
+    cfg:async c=>encolar({op:'cfg',cfg:c}),
+    pendientes:()=>cola.length,
+    pintar,
+    logout:async()=>{ls.set('fp_clave','');ls.set('fp_cache','');location.reload()},
+    login:async clave=>{ls.set('fp_clave',clave);location.reload()},
+    cache:()=>{let c=null;try{c=JSON.parse(ls.get('fp_cache','null'))}catch{}aplicar(c||{});return !!c},
+    sync:async force=>{if((document.hidden&&force!==true)||needLogin)return;await flush();if(!cola.length&&await leer()&&loaded)soft()}
+  });
   return st;
 }
 
@@ -283,7 +352,7 @@ async function guardarCfg(c){cfg={...cfg,...c};render();try{await store.cfg(cfg)
 const delMes=m=>(m.fecha||'').slice(0,7)===ym;
 const lista=f=>[...movs.values()].filter(f).sort((a,b)=>b.fecha.localeCompare(a.fecha)||(b.creado||0)-(a.creado||0));
 const suma=a=>a.reduce((s,m)=>s+(+m.monto||0),0);
-const pct=()=>{const d=+cfg.ingDiego||0,a=+cfg.ingAli||0,t=d+a||1;return{diego:d/t,ali:a/t}};
+const pct=()=>{const d=+cfg.ingDiego||0,a=+cfg.ingAli||0,t=d+a;return t?{diego:d/t,ali:a/t}:{diego:.5,ali:.5}};
 const porCat=arr=>{const o={};for(const m of arr)o[m.cat]=(o[m.cat]||0)+(+m.monto||0);return Object.entries(o).sort((a,b)=>b[1]-a[1])};
 const mesNombre=s=>{const[y,m]=s.split('-').map(Number);const t=new Date(y,m-1,1).toLocaleDateString('es-PE',{month:'long',year:'numeric'});return t[0].toUpperCase()+t.slice(1)};
 const diaNombre=s=>{const[y,m,d]=s.split('-').map(Number);const t=hoy();if(s===t)return'Hoy';return new Date(y,m-1,d).toLocaleDateString('es-PE',{weekday:'long',day:'numeric',month:'long'})};
@@ -383,7 +452,7 @@ function vAjustes(){
   <div class="card settings"><h2 style="margin:0">¿Quién usa este dispositivo?</h2>
     <p class="lead" style="margin:0">Así la app pone tu nombre por defecto al registrar.</p>
     <div class="seg" role="radiogroup" aria-label="Quién eres">${Object.entries(P).map(([k,x])=>`<label><input type="radio" name="yo" value="${k}" ${quien===k?'checked':''}><span>${x.n}</span></label>`).join('')}</div></div>
-  <div class="card"><p class="lead" style="margin:0">${store.mode==='local'?'Los datos se guardan solo en este navegador.':store.mode==='sheets'?'Los datos se guardan en su Google Sheets. Lo que registra uno le aparece al otro en menos de un minuto.':'Los datos se guardan en línea y los dos ven lo mismo desde cualquier dispositivo.'}</p>
+  <div class="card"><p class="lead" style="margin:0">${store.mode==='local'?'Los datos se guardan solo en este navegador.':store.mode==='sheets'?'Los datos se guardan en su Google Sheets. Lo que registra uno le aparece al otro en menos de un minuto. Si no hay internet, los cambios esperan en este dispositivo y se suben solos.'+(store.pendientes()?` <b>Ahora hay ${store.pendientes()} por subir.</b>`:''):'Los datos se guardan en línea y los dos ven lo mismo desde cualquier dispositivo.'}</p>
     ${store.logout?`<button style="margin-top:12px" id="salir">${svg('logout')}Salir de este dispositivo</button>`:''}</div></div>`;
 }
 function vLogin(){
@@ -481,18 +550,31 @@ addEventListener('hashchange',()=>{q='';render();$('main').focus({preventScroll:
 /* ===== Arranque ===== */
 render();
 let fin=false;
-const listo=(t,ok)=>{if(fin)return;fin=true;clearTimeout(timer);loaded=true;estado(t,ok);render()};
-const timer=setTimeout(()=>{store=localStore();listo('Sin conexión: guardando solo en este navegador')},20000);
+let timer=0;
+const listo=(t,ok)=>{if(fin)return;fin=true;clearTimeout(timer);loaded=true;if(t)estado(t,ok);render()};
 (async()=>{
   if(SHEETS_URL){
-    try{store=await sheetStore(()=>listo(needLogin?'Escribe la clave para ver los datos':'Conectado a Google Sheets',!needLogin))}
-    catch(e){store=localStore();listo('No se pudo conectar: guardando solo en este navegador')}
+    store=sheetStore();
+    if(!store.clave){needLogin=true;listo('Escribe la clave para ver los datos');return}
+    const hayCache=store.cache();          // abre al instante con la última copia
+    if(hayCache)listo('Actualizando…');
+    await store.sync(true);
+    if(!hayCache)listo();
+    else if(!needLogin)soft();
+    store.pintar();
+    setInterval(store.sync,30000);
+    document.addEventListener('visibilitychange',store.sync);
+    addEventListener('online',store.sync);
     return;
   }
+  timer=setTimeout(()=>{store=localStore();listo('Sin conexión: guardando solo en este navegador')},20000);
   let db=null;try{db=await window.claude?.use?.('db')}catch{}
   if(db)store=artifactStore(db,()=>listo('Sincronizado entre los dos',true));
   else{store=localStore();listo('Guardando solo en este navegador')}
 })();
+/* App instalable y que abre sin internet (solo en la web publicada) */
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
 </body>

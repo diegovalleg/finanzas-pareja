@@ -4,6 +4,7 @@ App web para que Diego y Ali vean juntos sus gastos: la cuenta mancomunada de la
 
 - `index.html`: la app completa (un solo archivo, sin instalar nada).
 - `Codigo.gs`: el script de Google que guarda los datos en su hoja de **Google Sheets**.
+- `manifest.webmanifest`, `sw.js` e íconos: permiten instalarla en el celular y abrirla sin internet.
 
 Cada gasto o aporte es una fila en la pestaña **Movimientos** de la hoja, y los ingresos y presupuestos están en la pestaña **Ajustes**. Pueden abrir la hoja cuando quieran para ver, filtrar o hacer gráficos.
 
@@ -12,7 +13,7 @@ Cada gasto o aporte es una fila en la pestaña **Movimientos** de la hoja, y los
 ### 1. Crear la hoja y el script
 1. Crea una hoja nueva en https://sheets.new (por ejemplo, "Finanzas en pareja").
 2. En la hoja, abre **Extensiones > Apps Script**.
-3. Borra lo que aparece, pega todo el contenido de `Codigo.gs` y cambia `CAMBIA-ESTA-CLAVE` por una clave que solo ustedes dos sepan.
+3. Borra lo que aparece, pega todo el contenido de `Codigo.gs` y cambia `CAMBIA-ESTA-CLAVE` por una clave que solo ustedes dos sepan (mejor larga, por ejemplo una frase de 4 o 5 palabras). Mientras no la cambies, el script no guarda nada.
 4. Guarda (ícono de disquete).
 
 ### 2. Publicar el script
@@ -20,7 +21,7 @@ Cada gasto o aporte es una fila en la pestaña **Movimientos** de la hoja, y los
 2. En el engranaje elige **Aplicación web**.
 3. **Ejecutar como:** Yo. **Quién tiene acceso:** Cualquier persona.
 4. Presiona **Implementar** y autoriza con tu cuenta de Google. Si sale "Google no verificó esta app", entra en **Configuración avanzada > Ir a … (no seguro)**: es tu propio script.
-5. Copia la **URL de la aplicación web** (termina en `/exec`).
+5. Copia la **URL de la aplicación web** (termina en `/exec`). Si la abres en el navegador debe decir "el script está funcionando".
 
 "Cualquier persona" solo significa que la app puede hablar con el script: sin la clave, el script no muestra ni guarda nada.
 
@@ -37,8 +38,21 @@ La clave **no** va en el código. La primera vez que cada uno abra la app, se la
 - **GitHub Pages (gratis si el repositorio es público):** Settings > Pages > Deploy from a branch > `main` / `root`. La web queda en `https://diegovalleg.github.io/finanzas-pareja/`. Hacer público el repositorio es seguro: el código no tiene la clave ni datos.
 - **Vercel o Netlify (gratis con repositorio privado):** entra con tu cuenta de GitHub, *Add new project*, elige este repositorio y publica.
 
+### 5. Instalarla en el celular
+- **iPhone (Safari):** abre la web, toca **Compartir > Agregar a inicio**.
+- **Android (Chrome):** abre la web, menú **⋮ > Instalar app** (o "Agregar a la pantalla principal").
+
+Queda como una app más, con su ícono, y abre aunque no haya internet.
+
 ### Si cambias el script
 Después de editar `Codigo.gs` en Apps Script, ve a **Implementar > Administrar implementaciones > editar (lápiz) > Versión: Nueva versión > Implementar**. Así la URL sigue siendo la misma.
 
+### Si cambias index.html
+En `sw.js` sube el número de `VERSION` (por ejemplo `fp-v2` → `fp-v3`) para que los celulares descarguen la versión nueva.
+
 ## Cómo se sincroniza
-Lo que registra uno se guarda en la hoja al momento. El otro lo ve al abrir la app o, si ya la tiene abierta, en menos de un minuto.
+- Lo que registra uno se sube a la hoja al momento. El otro lo ve al abrir la app o, si ya la tiene abierta, en menos de un minuto.
+- **Sin internet:** la app abre con la última copia y los cambios quedan en espera en ese dispositivo (arriba dice "Sin conexión · N cambios por subir"). Cuando vuelve la conexión se suben solos, en orden. No se pierden aunque cierres la app.
+- La clave viaja siempre dentro del mensaje (POST), nunca en la URL.
+- Si alguien edita la hoja a mano, los montos se leen bien con punto o con coma (`12.50`, `12,50`, `S/ 1,250.50`).
+- Los ingresos y presupuestos se ponen en **Ajustes** dentro de la app; el código no trae montos reales.
