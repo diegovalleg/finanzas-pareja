@@ -2,33 +2,43 @@
 
 App web para que Diego y Ali vean juntos sus gastos: la cuenta mancomunada de la casa (aportes y gastos por categoría) y los gastos personales de cada uno. Todo es visible para los dos.
 
-Es un solo archivo, `index.html`, sin instalación ni compilación. Los datos se guardan en **Supabase** (base de datos gratuita) y solo pueden entrar los dos correos autorizados.
+- `index.html`: la app completa (un solo archivo, sin instalar nada).
+- `Codigo.gs`: el script de Google que guarda los datos en su hoja de **Google Sheets**.
 
-## Cómo ponerla en línea
+Cada gasto o aporte es una fila en la pestaña **Movimientos** de la hoja, y los ingresos y presupuestos están en la pestaña **Ajustes**. Pueden abrir la hoja cuando quieran para ver, filtrar o hacer gráficos.
 
-### 1. Crear la base de datos (Supabase, gratis)
-1. Entra a https://supabase.com, crea una cuenta y un proyecto nuevo (región: São Paulo es la más cercana a Perú).
-2. Abre **SQL Editor > New query**, pega el contenido de `supabase.sql`, cambia los dos correos por los de ustedes y presiona **Run**.
-3. Ve a **Project Settings > API** y copia la **Project URL** y la clave **anon public**.
+## Cómo conectarla a Google Sheets (unos 10 minutos)
 
-### 2. Conectar la app
-En `index.html`, busca estas dos líneas y pega los valores:
+### 1. Crear la hoja y el script
+1. Crea una hoja nueva en https://sheets.new (por ejemplo, "Finanzas en pareja").
+2. En la hoja, abre **Extensiones > Apps Script**.
+3. Borra lo que aparece, pega todo el contenido de `Codigo.gs` y cambia `CAMBIA-ESTA-CLAVE` por una clave que solo ustedes dos sepan.
+4. Guarda (ícono de disquete).
+
+### 2. Publicar el script
+1. Arriba a la derecha: **Implementar > Nueva implementación**.
+2. En el engranaje elige **Aplicación web**.
+3. **Ejecutar como:** Yo. **Quién tiene acceso:** Cualquier persona.
+4. Presiona **Implementar** y autoriza con tu cuenta de Google. Si sale "Google no verificó esta app", entra en **Configuración avanzada > Ir a … (no seguro)**: es tu propio script.
+5. Copia la **URL de la aplicación web** (termina en `/exec`).
+
+"Cualquier persona" solo significa que la app puede hablar con el script: sin la clave, el script no muestra ni guarda nada.
+
+### 3. Conectar la app
+En `index.html`, pega esa URL en esta línea:
 
 ```js
-const SUPABASE_URL = 'https://xxxx.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJ...';
+const SHEETS_URL = 'https://script.google.com/macros/s/.../exec';
 ```
 
-La clave *anon* está hecha para ir en páginas web: no da acceso a nada por sí sola, porque las reglas de `supabase.sql` solo dejan leer y escribir a los dos correos autorizados.
+La clave **no** va en el código. La primera vez que cada uno abra la app, se la pedirá y quedará guardada en ese celular o computadora.
 
-### 3. Publicar la web
-- **Vercel o Netlify (recomendado, gratis con repositorio privado):** crea una cuenta con GitHub, elige *Add new project*, selecciona este repositorio y publica. No hace falta configurar nada más.
-- **GitHub Pages:** solo es gratis si el repositorio es público. Settings > Pages > Deploy from branch `main`.
+### 4. Publicar la web
+- **GitHub Pages (gratis si el repositorio es público):** Settings > Pages > Deploy from a branch > `main` / `root`. La web queda en `https://diegovalleg.github.io/finanzas-pareja/`. Hacer público el repositorio es seguro: el código no tiene la clave ni datos.
+- **Vercel o Netlify (gratis con repositorio privado):** entra con tu cuenta de GitHub, *Add new project*, elige este repositorio y publica.
 
-### 4. Permitir el inicio de sesión
-En Supabase, **Authentication > URL Configuration**, pon la dirección de la web publicada en **Site URL** (y en *Redirect URLs*). Así funciona el enlace que llega por correo para entrar.
+### Si cambias el script
+Después de editar `Codigo.gs` en Apps Script, ve a **Implementar > Administrar implementaciones > editar (lápiz) > Versión: Nueva versión > Implementar**. Así la URL sigue siendo la misma.
 
-Cuando ambos hayan entrado una vez, puedes desactivar nuevos registros en **Authentication > Sign In / Providers > Allow new users to sign up**.
-
-## Cómo ver la base de datos
-En Supabase, **Table Editor > movs**: cada fila es un gasto o aporte (columna `data`). Los ajustes (ingresos y presupuesto) están en la tabla `config`. Desde ahí también se puede exportar a CSV.
+## Cómo se sincroniza
+Lo que registra uno se guarda en la hoja al momento. El otro lo ve al abrir la app o, si ya la tiene abierta, en menos de un minuto.

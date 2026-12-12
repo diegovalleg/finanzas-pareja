@@ -193,10 +193,11 @@ dialog::backdrop{background:#000a}
 
 <script>
 {
-/* ===== Configuración para la versión publicada en internet (Supabase) =====
-   En claude.ai se deja vacía: allí la app usa la base de datos del artifact. */
-const SUPABASE_URL = '';
-const SUPABASE_ANON_KEY = '';
+/* ===== Configuración para la versión publicada en internet (Google Sheets) =====
+   Pega aquí la URL de tu Apps Script (termina en /exec). En claude.ai se deja vacía:
+   allí la app usa la base de datos del artifact. La clave NO va aquí: cada uno la
+   escribe en la app la primera vez. */
+const SHEETS_URL = '';
 
 /* ===== Íconos (trazos estilo Lucide) ===== */
 const IC={
@@ -242,7 +243,7 @@ const ls={get(k,d){try{return localStorage.getItem(k)??d}catch{return d}},set(k,
 
 let movs=new Map(),cfg={...DEF},store=null,loaded=false,needLogin=false,ym=hoy().slice(0,7),quien=ls.get('fp_yo','diego'),q='';
 
-/* ===== Almacenamiento: artifact db, Supabase o este navegador ===== */
+/* ===== Almacenamiento: artifact db, Google Sheets o este navegador ===== */
 function localStore(){
   try{movs=new Map(JSON.parse(ls.get('fp_movs','[]')).map(x=>[x.id,x]));cfg={...DEF,...JSON.parse(ls.get('fp_cfg','{}'))}}catch{}
   const save=()=>{ls.set('fp_movs',JSON.stringify([...movs.values()]));ls.set('fp_cfg',JSON.stringify(cfg))};
@@ -254,24 +255,24 @@ function artifactStore(db,done){
   db.doc('config/main').onSnapshot(s=>{if(s.exists)cfg={...DEF,...s.data()};gc=true;ready();if(loaded)soft()},()=>{gc=true;ready()});
   return{mode:'artifact',set:m=>db.doc('movs/'+m.id).set(m),del:id=>db.doc('movs/'+id).delete(),cfg:c=>db.doc('config/main').set(c)};
 }
-async function supaStore(done){
-  await new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js';s.onload=ok;s.onerror=ko;document.head.appendChild(s)});
-  const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
-  const st={mode:'supabase',sb,
-    set:async m=>{const{error}=await sb.from('movs').upsert({id:m.id,data:m});if(error)throw error},
-    del:async id=>{const{error}=await sb.from('movs').delete().eq('id',id);if(error)throw error},
-    cfg:async c=>{const{error}=await sb.from('config').upsert({id:1,data:c});if(error)throw error},
-    logout:async()=>{await sb.auth.signOut();location.reload()},
-    login:async email=>sb.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}})};
-  const {data:{session}}=await sb.auth.getSession();
-  if(!session){needLogin=true;done();return st}
-  st.email=session.user.email;
-  const [a,b]=await Promise.all([sb.from('movs').select('id,data'),sb.from('config').select('data').eq('id',1).maybeSingle()]);
-  if(a.error){estado('Tu correo no tiene acceso todavía');needLogin=true;st.denied=true;done();return st}
-  movs=new Map(a.data.map(r=>[r.id,r.data]));if(b.data)cfg={...DEF,...b.data.data};
-  sb.channel('fp').on('postgres_changes',{event:'*',schema:'public',table:'movs'},p=>{if(p.eventType==='DELETE')movs.delete(p.old.id);else movs.set(p.new.id,p.new.data);soft()})
-    .on('postgres_changes',{event:'*',schema:'public',table:'config'},p=>{if(p.new&&p.new.data){cfg={...DEF,...p.new.data};soft()}}).subscribe();
-  done();return st;
+async function sheetStore(done){
+  const post=async body=>{const r=await fetch(SHEETS_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,clave:st.clave})});const j=await r.json();if(!j.ok)throw new Error(j.error||'error');return j};
+  let busy=0,last=0;
+  const w=async f=>{busy++;last=Date.now();try{await f()}finally{busy--;last=Date.now()}};
+  const st={mode:'sheets',clave:ls.get('fp_clave',''),
+    set:m=>w(()=>post({op:'set',m})),del:id=>w(()=>post({op:'del',id})),cfg:c=>w(()=>post({op:'cfg',cfg:c})),
+    logout:async()=>{ls.set('fp_clave','');location.reload()},
+    login:async clave=>{ls.set('fp_clave',clave);location.reload();return{}}};
+  store=st;
+  const leer=async()=>{const r=await fetch(SHEETS_URL+'?clave='+encodeURIComponent(st.clave));return r.json()};
+  const aplicar=j=>{movs=new Map((j.movs||[]).map(x=>[x.id,x]));cfg={...DEF,...(j.cfg||{})}};
+  if(!st.clave){needLogin=true;done();return st}
+  const j=await leer();
+  if(j.error==='clave'){ls.set('fp_clave','');st.denied=true;needLogin=true;done();return st}
+  aplicar(j);done();
+  const sync=async()=>{if(busy||Date.now()-last<4000||document.hidden)return;try{const n=await leer();if(!n.error&&!busy&&Date.now()-last>=4000){aplicar(n);soft()}}catch{}};
+  setInterval(sync,30000);document.addEventListener('visibilitychange',sync);
+  return st;
 }
 
 async function guardar(m){movs.set(m.id,m);render();try{await store.set(m)}catch(e){aviso('No se pudo guardar. Revisa tu conexión e inténtalo otra vez.')}}
@@ -382,15 +383,15 @@ function vAjustes(){
   <div class="card settings"><h2 style="margin:0">¿Quién usa este dispositivo?</h2>
     <p class="lead" style="margin:0">Así la app pone tu nombre por defecto al registrar.</p>
     <div class="seg" role="radiogroup" aria-label="Quién eres">${Object.entries(P).map(([k,x])=>`<label><input type="radio" name="yo" value="${k}" ${quien===k?'checked':''}><span>${x.n}</span></label>`).join('')}</div></div>
-  <div class="card"><p class="lead" style="margin:0">${store.mode==='local'?'Los datos se guardan solo en este navegador.':store.mode==='supabase'?`Conectado como ${esc(store.email||'')}. Los datos se guardan en línea y los dos ven lo mismo.`:'Los datos se guardan en línea y los dos ven lo mismo desde cualquier dispositivo.'}</p>
-    ${store.logout?`<button style="margin-top:12px" id="salir">${svg('logout')}Cerrar sesión</button>`:''}</div></div>`;
+  <div class="card"><p class="lead" style="margin:0">${store.mode==='local'?'Los datos se guardan solo en este navegador.':store.mode==='sheets'?'Los datos se guardan en su Google Sheets. Lo que registra uno le aparece al otro en menos de un minuto.':'Los datos se guardan en línea y los dos ven lo mismo desde cualquier dispositivo.'}</p>
+    ${store.logout?`<button style="margin-top:12px" id="salir">${svg('logout')}Salir de este dispositivo</button>`:''}</div></div>`;
 }
 function vLogin(){
   return `<form class="login card" id="loginForm"><h2 style="margin:0">Entrar</h2>
-  <p class="lead" style="margin:0">${store&&store.denied?'Este correo no está autorizado. Usa el correo que Diego registró.':'Escribe tu correo y te llegará un enlace para entrar. Solo Diego y Ali tienen acceso.'}</p>
-  <label>Correo<input name="email" type="email" autocomplete="email" required></label>
+  <p class="lead" style="margin:0">${store&&store.denied?'Esa clave no es correcta. Pídele a Diego la clave de la app.':'Escribe la clave de la app. Solo se pide una vez en cada dispositivo.'}</p>
+  <label>Clave<input name="clave" type="password" autocomplete="current-password" required></label>
   <p class="err" id="loginErr" role="alert"></p>
-  <button class="pri" type="submit">Enviarme el enlace</button></form>`;
+  <button class="pri" type="submit">Entrar</button></form>`;
 }
 
 /* ===== Render ===== */
@@ -471,8 +472,7 @@ $('main').addEventListener('change',e=>{if(e.target.name==='yo'){quien=e.target.
 $('main').addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target;
   if(f.id==='cfgForm'){const d=Object.fromEntries(new FormData(f));for(const k in d)d[k]=Math.max(0,+d[k]||0);f.querySelector('button').blur();await guardarCfg(d);aviso('Ajustes guardados')}
-  if(f.id==='loginForm'){const b=f.querySelector('button');b.disabled=true;b.textContent='Enviando…';const{error}=await store.login(f.email.value.trim());
-    if(error){$('loginErr').textContent='No se pudo enviar: '+error.message;b.disabled=false;b.textContent='Enviarme el enlace'}else f.innerHTML='<h2 style="margin:0">Revisa tu correo</h2><p class="lead" style="margin:0">Te enviamos un enlace para entrar. Ábrelo en este mismo dispositivo.</p>'}
+  if(f.id==='loginForm'){const v=f.clave.value.trim();if(!v){$('loginErr').textContent='Escribe la clave.';return}f.querySelector('button').disabled=true;store.login(v)}
 });
 function mover(n){const[y,m]=ym.split('-').map(Number);const d=new Date(y,m-1+n,1);ym=d.getFullYear()+'-'+pad(d.getMonth()+1);render()}
 $('prev').onclick=()=>mover(-1);$('next').onclick=()=>mover(1);
@@ -482,10 +482,10 @@ addEventListener('hashchange',()=>{q='';render();$('main').focus({preventScroll:
 render();
 let fin=false;
 const listo=(t,ok)=>{if(fin)return;fin=true;clearTimeout(timer);loaded=true;estado(t,ok);render()};
-const timer=setTimeout(()=>{store=localStore();listo('Sin conexión: guardando solo en este navegador')},12000);
+const timer=setTimeout(()=>{store=localStore();listo('Sin conexión: guardando solo en este navegador')},20000);
 (async()=>{
-  if(SUPABASE_URL&&SUPABASE_ANON_KEY){
-    try{store=await supaStore(()=>listo(needLogin?'Inicia sesión para ver los datos':'Sincronizado entre los dos',!needLogin))}
+  if(SHEETS_URL){
+    try{store=await sheetStore(()=>listo(needLogin?'Escribe la clave para ver los datos':'Conectado a Google Sheets',!needLogin))}
     catch(e){store=localStore();listo('No se pudo conectar: guardando solo en este navegador')}
     return;
   }
