@@ -1017,7 +1017,14 @@ const listo=(t,ok)=>{if(fin)return;fin=true;clearTimeout(timer);loaded=true;if(t
 })();
 /* App instalable y que abre sin internet (solo en la web publicada) */
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))
-  navigator.serviceWorker.register('sw.js').catch(()=>{});
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+    // Buscar versión nueva al abrir y cada vez que se vuelve a la app.
+    reg.update().catch(()=>{});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reg.update().catch(()=>{})});
+  }).catch(()=>{});
+  // Cuando llega una versión nueva, recargar una sola vez para mostrarla.
+  let recargado=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(recargado||!navigator.serviceWorker.controller)return;recargado=true;location.reload()});
 }
 </script>
 </body>

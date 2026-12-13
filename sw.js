@@ -1,6 +1,6 @@
 /* Finanzas en pareja: permite instalar la app y abrirla sin internet.
    Sube el número de VERSION cuando cambies index.html para forzar la actualización. */
-const VERSION = 'fp-v10';
+const VERSION = 'fp-v11';
 const BASE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', e => {
@@ -23,7 +23,7 @@ self.addEventListener('fetch', e => {
   // Archivos de la app: primero internet (para tener la última versión), si no hay, la copia guardada.
   if (url.origin === location.origin) {
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })   // siempre la última versión, sin copias viejas del navegador
         .then(r => { if (r.ok) { const c = r.clone(); caches.open(VERSION).then(k => k.put(req, c)); } return r; })
         .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('./index.html')))
     );
