@@ -7,10 +7,9 @@
  */
 const CLAVE = 'CAMBIA-ESTA-CLAVE';   // la misma que escribirán Diego y Ali en la app (larga, mejor)
 
-// ===== Avisos de pagos fijos (notificación en el iPhone por Telegram y/o correo) =====
-// 1) En Telegram habla con @BotFather, envía /newbot y copia el token que te da.
-// 2) Los dos abren el bot y tocan "Iniciar".  3) Ejecuta conectarTelegram (una vez).
-const TELEGRAM_TOKEN = 'PEGA_AQUI_EL_TOKEN_DEL_BOT';
+// ===== Avisos de pagos fijos =====
+// Notificación en el iPhone desde la propia app: en la app, Ajustes › "Activar notificaciones".
+// Luego ejecuta activarAvisos una vez (aquí en el editor) para que revise todos los días.
 // Correo (opcional). Déjalo así si solo quieren la notificación.
 const CORREOS = { diego: 'CORREO_DE_DIEGO@gmail.com', ali: 'CORREO_DE_ALI@gmail.com' };
 const HORA_AVISO = 8;          // hora del aviso (0 a 23), en la zona horaria del proyecto
@@ -30,10 +29,16 @@ function doGet() {
 function doPost(e) {
   let b;
   try { b = JSON.parse(e.postData.contents); } catch (err) { return salida_({ error: 'formato' }); }
+  // La app, al recibir una notificación, pregunta qué mostrar (solo con un aparato ya registrado).
+  if (b && b.op === 'paviso') return salida_(mensajePush_(String(b.endpoint || '')));
   if (CLAVE === 'CAMBIA-ESTA-CLAVE') return salida_({ error: 'configura' });
   if (!b || b.clave !== CLAVE) return salida_({ error: 'clave' });
 
   if (b.op === 'get') return salida_({ movs: leerMovs_(), cfg: leerCfg_(), fijos: leerFijos_() });
+  if (b.op === 'pkey') return salida_({ key: vapidPublica_() });
+  if (b.op === 'psub') { guardarSuscripcion_(b.sub, b.persona); return salida_({ ok: true }); }
+  if (b.op === 'punsub') { borrarSuscripcion_(String(b.endpoint || '')); return salida_({ ok: true }); }
+  if (b.op === 'ptest') return salida_(pushPrueba_(String(b.endpoint || '')));
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return salida_({ error: 'ocupado' });
@@ -212,31 +217,11 @@ function desactivarAvisos() {
 // Manda ahora un aviso de prueba con los próximos pagos pendientes, sin esperar al día.
 function probarAviso() { avisarPagos(true); }
 
-// Registra los chats de Telegram de los dos (después de que cada uno tocó "Iniciar" en el bot).
-function conectarTelegram() {
-  if (TELEGRAM_TOKEN.indexOf('PEGA_') === 0) { Logger.log('Falta pegar el token del bot en TELEGRAM_TOKEN.'); return; }
-  const r = tg_('getUpdates', {});
-  if (!r.ok) { Logger.log('Telegram respondió: ' + JSON.stringify(r)); return; }
-  const chats = chatsTelegram_();
-  r.result.forEach(u => {
-    const m = u.message || u.my_chat_member;
-    if (m && m.chat && m.chat.type === 'private') chats[m.chat.id] = [m.chat.first_name, m.chat.last_name, m.chat.username].filter(Boolean).join(' ');
-  });
-  PropertiesService.getScriptProperties().setProperty('tg_chats', JSON.stringify(chats));
-  const ids = Object.keys(chats);
-  if (!ids.length) { Logger.log('Nadie ha tocado "Iniciar" en el bot todavía. Ábranlo en Telegram, toquen Iniciar y vuelvan a ejecutar.'); return; }
-  ids.forEach(id => tg_('sendMessage', { chat_id: id, text: '✅ Listo. Aquí te llegarán los avisos de pagos de Finanzas en pareja.' }));
-  Logger.log('Conectados: ' + ids.map(id => chats[id]).join(', '));
-}
-
-// Prueba solo la notificación (no depende de los pagos). Mira el resultado en "Registro de ejecución".
+// Prueba la notificación en todos los celulares activados. Mira el resultado en "Registro de ejecución".
 function probarNotificacion() {
-  const chats = chatsTelegram_(), ids = Object.keys(chats);
-  if (!ids.length) { Logger.log('No hay nadie conectado. Ejecuta conectarTelegram primero.'); return; }
-  ids.forEach(id => {
-    const r = enviarTelegram_(id, '<b>Prueba de Finanzas en pareja</b>\nSi ves esto, las notificaciones funcionan.');
-    Logger.log(chats[id] + ': ' + (r.ok ? 'enviada.' : 'falló — ' + JSON.stringify(r)));
-  });
+  const subs = suscripciones_(), eps = Object.keys(subs);
+  if (!eps.length) { Logger.log('Ningún celular activado. En la app: Ajustes › Activar notificaciones.'); return; }
+  eps.forEach(ep => Logger.log((subs[ep].persona || '?') + ': ' + JSON.stringify(pushPrueba_(ep))));
 }
 
 function avisarPagos(prueba) {
@@ -303,41 +288,164 @@ function avisarPagos(prueba) {
   });
 }
 
-// Notificación al celular por Telegram: un mensaje por chat con los pagos de la casa y los suyos.
-// Si el nombre de Telegram no dice "Diego", "Ali" o "Allison", le llegan todos.
+// ===== Notificaciones Web Push (desde la propia app) =====
+// Por cada celular activado arma su aviso (casa + lo suyo) y le manda un "toque" vacío.
+// La app, al despertar, pide el texto con op 'paviso' y muestra la notificación.
 function notificar_(items, hoy, prueba) {
-  const chats = chatsTelegram_(), ids = Object.keys(chats);
-  if (!ids.length) { Logger.log('Telegram: nadie conectado (ejecuta conectarTelegram).'); return; }
-  ids.forEach(id => {
-    const nombre = (chats[id] || '').toLowerCase();
-    const quien = /diego/.test(nombre) ? 'diego' : /(^|\s)ali|allison|alli/.test(nombre) ? 'ali' : null;
+  const subs = suscripciones_(), eps = Object.keys(subs);
+  if (!eps.length) { Logger.log('Notificaciones: ningún celular activado.'); return; }
+  eps.forEach(ep => {
+    const quien = subs[ep].persona;
     const lista = items.filter(x => x.f.amb === 'casa' || !quien || x.f.amb === quien);
     if (!lista.length) return;
     const total = lista.reduce((s, x) => s + (Number(x.f.monto) || 0), 0);
     const todosHoy = lista.every(x => x.fecha === hoy);
     const titulo = prueba ? 'Prueba: próximos pagos'
-      : lista.length === 1 ? (todosHoy ? '🔔 Hoy vence: ' : 'Por vencer: ') + lista[0].f.nombre
-      : (todosHoy ? '🔔 Hoy vencen ' : 'Por vencer: ') + lista.length + ' pagos';
-    const cuerpo = lista.map(x => '• ' + esc_(x.f.nombre) + ' — <b>' + soles_(x.f.monto) + '</b>' +
-      (x.f.amb === 'casa' ? ' (casa)' : x.f.amb === 'diego' ? ' (Diego)' : ' (Ali)') +
-      (x.fecha === hoy ? '' : ' · ' + fechaLarga_(x.fecha))).join('\n') + (lista.length > 1 ? '\nTotal: <b>' + soles_(total) + '</b>' : '');
-    const r = enviarTelegram_(id, '<b>' + esc_(titulo) + '</b>\n' + cuerpo);
-    Logger.log(chats[id] + ': ' + (r.ok ? 'enviada' : 'falló — ' + JSON.stringify(r)));
+      : lista.length === 1 ? (todosHoy ? 'Hoy vence: ' : 'Por vencer: ') + lista[0].f.nombre
+      : (todosHoy ? 'Hoy vencen ' : 'Por vencer: ') + lista.length + ' pagos';
+    const cuerpo = lista.map(x => x.f.nombre + ' · ' + soles_(x.f.monto) + (x.f.amb === 'casa' ? ' (casa)' : '') +
+      (x.fecha === hoy ? '' : ' · ' + fechaLarga_(x.fecha))).join('\n') + (lista.length > 1 ? '\nTotal: ' + soles_(total) : '');
+    guardarMensaje_(ep, titulo, cuerpo);
+    Logger.log((quien || '?') + ': ' + JSON.stringify(enviarPush_(ep)));
   });
 }
 
-function chatsTelegram_() {
-  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('tg_chats') || '{}'); } catch (e) { return {}; }
+function suscripciones_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('push_subs') || '{}'); } catch (e) { return {}; }
 }
-function enviarTelegram_(chatId, html) {
-  return tg_('sendMessage', { chat_id: chatId, text: html, parse_mode: 'HTML', disable_web_page_preview: true,
-    reply_markup: { inline_keyboard: [[{ text: 'Abrir la app y pagar', url: APP_URL }]] } });
+function guardarSuscripcion_(sub, persona) {
+  if (!sub || !/^https:\/\//.test(sub.endpoint || '')) return;
+  const subs = suscripciones_();
+  subs[sub.endpoint] = { persona: persona === 'ali' ? 'ali' : persona === 'diego' ? 'diego' : '', t: Date.now() };
+  PropertiesService.getScriptProperties().setProperty('push_subs', JSON.stringify(subs));
 }
-function tg_(metodo, datos) {
-  const r = UrlFetchApp.fetch('https://api.telegram.org/bot' + TELEGRAM_TOKEN + '/' + metodo, {
-    method: 'post', contentType: 'application/json', payload: JSON.stringify(datos), muteHttpExceptions: true });
-  try { return JSON.parse(r.getContentText()); } catch (e) { return { ok: false, error: r.getContentText() }; }
+function borrarSuscripcion_(ep) {
+  const subs = suscripciones_(); delete subs[ep];
+  PropertiesService.getScriptProperties().setProperty('push_subs', JSON.stringify(subs));
+  const m = mensajes_(); delete m[ep];
+  PropertiesService.getScriptProperties().setProperty('push_msgs', JSON.stringify(m));
 }
+function mensajes_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('push_msgs') || '{}'); } catch (e) { return {}; }
+}
+function guardarMensaje_(ep, title, body) {
+  const m = mensajes_(); m[ep] = { title: title, body: body, t: Date.now() };
+  PropertiesService.getScriptProperties().setProperty('push_msgs', JSON.stringify(m));
+}
+function mensajePush_(ep) {
+  if (!suscripciones_()[ep]) return { error: 'desconocido' };
+  const m = mensajes_()[ep];
+  if (m && Date.now() - m.t < 36 * 3600 * 1000) return { title: m.title, body: m.body };
+  return { title: 'Finanzas en pareja', body: 'Tienes pagos por revisar. Toca para abrir la app.' };
+}
+function pushPrueba_(ep) {
+  if (!suscripciones_()[ep]) return { error: 'desconocido' };
+  guardarMensaje_(ep, 'Prueba de Finanzas en pareja', 'Si ves esto, las notificaciones funcionan.');
+  return enviarPush_(ep);
+}
+
+// Envía un push vacío firmado con VAPID (ES256). Si el aparato ya no existe (404/410) se borra.
+function enviarPush_(ep) {
+  const aud = ep.match(/^https:\/\/[^/]+/)[0];
+  const jwt = jwtVapid_(aud);
+  const r = UrlFetchApp.fetch(ep, {
+    method: 'post', muteHttpExceptions: true, payload: '',
+    headers: { TTL: '86400', Authorization: 'vapid t=' + jwt + ', k=' + vapidPublica_() }
+  });
+  const code = r.getResponseCode();
+  if (code === 404 || code === 410) borrarSuscripcion_(ep);
+  return { code: code, ok: code >= 200 && code < 300, detalle: code >= 300 ? r.getContentText().slice(0, 200) : '' };
+}
+
+function jwtVapid_(aud) {
+  const enc = o => b64u_(Utilities.newBlob(JSON.stringify(o)).getBytes());
+  const datos = enc({ typ: 'JWT', alg: 'ES256' }) + '.' +
+    enc({ aud: aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'https://diegovalleg.github.io/finanzas-pareja/' });
+  const firma = firmarES256_(Utilities.newBlob(datos).getBytes(), vapidPrivada_());
+  return datos + '.' + b64u_(firma);
+}
+
+// --- Claves VAPID: se crean solas la primera vez y quedan guardadas en el proyecto.
+function vapidPrivada_() {
+  const pr = PropertiesService.getScriptProperties();
+  let h = pr.getProperty('vapid_d');
+  if (!h) {
+    let d = 0n;
+    while (d <= 0n || d >= EC_.n) {
+      const semilla = [1, 2, 3, 4].map(() => Utilities.getUuid()).join('') + Date.now() + Math.random();
+      d = bytesAInt_(sha256_(Utilities.newBlob(semilla).getBytes())) % EC_.n;
+    }
+    h = d.toString(16);
+    pr.setProperty('vapid_d', h);
+    pr.deleteProperty('vapid_pub');
+  }
+  return BigInt('0x' + h);
+}
+function vapidPublica_() {
+  const pr = PropertiesService.getScriptProperties();
+  let k = pr.getProperty('vapid_pub');
+  if (!k) {
+    const P = ecMul_(vapidPrivada_(), [EC_.Gx, EC_.Gy]);
+    k = b64u_([4].concat(intABytes_(P[0], 32), intABytes_(P[1], 32)));
+    pr.setProperty('vapid_pub', k);
+  }
+  return k;
+}
+
+// --- Curva P-256 y firma ECDSA determinística (RFC 6979), con BigInt.
+const EC_ = {
+  p: BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
+  n: BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
+  Gx: BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
+  Gy: BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')
+};
+function modp_(a, m) { const r = a % m; return r < 0n ? r + m : r; }
+function invp_(a, m) { // inverso con Euclides extendido
+  let t = 0n, nt = 1n, r = m, nr = modp_(a, m);
+  while (nr !== 0n) { const q = r / nr; [t, nt] = [nt, t - q * nt]; [r, nr] = [nr, r - q * nr]; }
+  return modp_(t, m);
+}
+function ecAdd_(P, Q) {
+  const p = EC_.p;
+  if (!P) return Q; if (!Q) return P;
+  let l;
+  if (P[0] === Q[0]) {
+    if (modp_(P[1] + Q[1], p) === 0n) return null;
+    l = modp_((3n * P[0] * P[0] - 3n) * invp_(2n * P[1], p), p);
+  } else {
+    l = modp_((Q[1] - P[1]) * invp_(Q[0] - P[0], p), p);
+  }
+  const x = modp_(l * l - P[0] - Q[0], p);
+  return [x, modp_(l * (P[0] - x) - P[1], p)];
+}
+function ecMul_(k, P) {
+  let R = null, A = P;
+  while (k > 0n) { if (k & 1n) R = ecAdd_(R, A); A = ecAdd_(A, A); k >>= 1n; }
+  return R;
+}
+function firmarES256_(msg, d) {
+  const n = EC_.n, h = sha256_(msg), z = modp_(bytesAInt_(h), n);
+  const x = intABytes_(d, 32), hz = intABytes_(z, 32);
+  let V = new Array(32).fill(1), K = new Array(32).fill(0);
+  K = hmac_(K, V.concat([0], x, hz)); V = hmac_(K, V);
+  K = hmac_(K, V.concat([1], x, hz)); V = hmac_(K, V);
+  while (true) {
+    V = hmac_(K, V);
+    const k = bytesAInt_(V);
+    if (k > 0n && k < n) {
+      const r = modp_(ecMul_(k, [EC_.Gx, EC_.Gy])[0], n);
+      const s = modp_(invp_(k, n) * (z + r * d), n);
+      if (r !== 0n && s !== 0n) return intABytes_(r, 32).concat(intABytes_(s, 32));
+    }
+    K = hmac_(K, V.concat([0])); V = hmac_(K, V);
+  }
+}
+function sha256_(b) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, b).map(x => x & 255); }
+function hmac_(key, val) { return Utilities.computeHmacSha256Signature(val.map(sb_), key.map(sb_)).map(x => x & 255); }
+function sb_(x) { x = x & 255; return x > 127 ? x - 256 : x; }
+function bytesAInt_(b) { return BigInt('0x' + (b.map(x => ((x & 255) + 256).toString(16).slice(1)).join('') || '0')); }
+function intABytes_(v, len) { let h = v.toString(16); h = h.padStart(len * 2, '0'); const out = []; for (let i = 0; i < len; i++) out.push(parseInt(h.substr(i * 2, 2), 16)); return out; }
+function b64u_(b) { return Utilities.base64EncodeWebSafe(b.map(sb_)).replace(/=+$/, ''); }
 
 function pad_(n) { return String(n).padStart(2, '0'); }
 function ultimoDia_(ym) { const p = ym.split('-').map(Number); return new Date(p[0], p[1], 0).getDate(); }

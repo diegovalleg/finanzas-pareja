@@ -31,6 +31,7 @@
 --vault:linear-gradient(140deg,#0a4f53 0%,#0b6b6b 45%,#12917f 100%)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html{scroll-padding-top:90px;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Plus Jakarta Sans",system-ui,-apple-system,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -343,6 +344,7 @@ const IC={
  wallet:'<path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1"/>',
  logout:'<path d="M15 4h4v16h-4M10 17l5-5-5-5M15 12H3"/>',
  check:'<path d="M20 6 9 17l-5-5"/>',
+ bell:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
  repeat:'<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
  drop:'<path d="M12 3s7 7.5 7 12a7 7 0 0 1-14 0c0-4.5 7-12 7-12z"/>',
  wifi:'<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/>',
@@ -461,6 +463,7 @@ function sheetStore(){
     fset:async f=>encolar({op:'fset',f}),
     fdel:async id=>encolar({op:'fdel',id}),
     pendientes:()=>cola.length,
+    api:body=>llamar(body),
     pintar,
     logout:async()=>{ls.set('fp_clave','');ls.set('fp_cache','');location.reload()},
     login:async clave=>{ls.set('fp_clave',clave);location.reload()},
@@ -742,6 +745,7 @@ function vAjustes(){
   <div class="card settings"><h2 style="margin:0">¿Quién usa este dispositivo?</h2>
     <p class="lead" style="margin:0">Así la app pone tu nombre por defecto al registrar.</p>
     <div class="seg" role="radiogroup" aria-label="Quién eres">${Object.entries(P).map(([k,x])=>`<label><input type="radio" name="yo" value="${k}" ${quien===k?'checked':''}><span>${x.n}</span></label>`).join('')}</div></div>
+  ${vPush()}
   <div class="card"><p class="lead" style="margin:0">${store.mode==='local'?'Los datos se guardan solo en este navegador.':store.mode==='sheets'?'Los datos se guardan en su Google Sheets. Lo que registra uno le aparece al otro en menos de un minuto. Si no hay internet, los cambios esperan en este dispositivo y se suben solos.'+(store.pendientes()?` <b>Ahora hay ${store.pendientes()} por subir.</b>`:''):'Los datos se guardan en línea y los dos ven lo mismo desde cualquier dispositivo.'}</p>
     ${store.logout?`<button style="margin-top:12px" id="salir">${svg('logout')}Salir de este dispositivo</button>`:''}</div></div>`;
 }
@@ -751,6 +755,69 @@ function vLogin(){
   <label>Clave<input name="clave" type="password" autocomplete="current-password" required></label>
   <p class="err" id="loginErr" role="alert"></p>
   <button class="pri" type="submit">Entrar</button></form>`;
+}
+
+/* ===== Notificaciones de pagos en este celular (Web Push) ===== */
+const esIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const instalada=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const pushSoportado=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const push={estado:'?',ocupado:false,msg:'',sub:null,revisando:false};
+const b64aBytes=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
+const bytesAB64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const conTiempo=(p,ms=15000)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('tardó demasiado')),ms))]);
+async function pushRevisar(){
+  if(!store||store.mode!=='sheets'){push.estado='nodisp';return}
+  if(!pushSoportado()){push.estado=esIOS&&!instalada()?'instalar':'nosoporta';return}
+  if(Notification.permission==='denied'){push.estado='bloqueado';return}
+  try{const reg=await conTiempo(navigator.serviceWorker.ready,8000);push.sub=await reg.pushManager.getSubscription();push.estado=push.sub&&Notification.permission==='granted'?'activo':'apagado'}
+  catch{push.estado='apagado'}
+}
+const errServidor=r=>r&&r.error==='op'||r&&r.error==='formato'?'Publica la nueva versión del script (Implementar › Administrar implementaciones › Nueva versión).':(r&&(r.error||r.detalle))||'error';
+async function pushActivar(){
+  push.ocupado=true;push.msg='';render();
+  try{
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted'){push.estado=perm==='denied'?'bloqueado':'apagado';return}
+    const k=await store.api({op:'pkey'});
+    if(!k.key)throw new Error(errServidor(k));
+    const reg=await conTiempo(navigator.serviceWorker.ready,8000);
+    let sub=await reg.pushManager.getSubscription();
+    // Si el aparato estaba suscrito con otra clave, se renueva.
+    if(sub&&sub.options&&sub.options.applicationServerKey&&bytesAB64(sub.options.applicationServerKey)!==k.key){await sub.unsubscribe();sub=null}
+    if(!sub)sub=await conTiempo(reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64aBytes(k.key)}));
+    const r=await store.api({op:'psub',sub:sub.toJSON(),persona:quien});
+    if(!r.ok)throw new Error(errServidor(r));
+    push.sub=sub;push.estado='activo';aviso('Notificaciones activadas');
+  }catch(e){push.msg='No se pudo activar: '+(e.message||e)}
+  finally{push.ocupado=false;render()}
+}
+async function pushProbar(){
+  push.ocupado=true;push.msg='';render();
+  try{const r=await store.api({op:'ptest',endpoint:push.sub.endpoint});
+    push.msg=r.ok?'Enviada. Debe llegar en unos segundos (con la app cerrada también).':r.error==='desconocido'?'Este celular no está registrado: toca Desactivar y vuelve a activar.':'No se pudo: '+errServidor(r)}
+  catch{push.msg='Sin conexión. Inténtalo otra vez.'}
+  finally{push.ocupado=false;render()}
+}
+async function pushApagar(){
+  push.ocupado=true;render();
+  try{const ep=push.sub&&push.sub.endpoint;if(push.sub)await push.sub.unsubscribe();if(ep)await store.api({op:'punsub',endpoint:ep})}catch{}
+  push.sub=null;push.estado='apagado';push.msg='';push.ocupado=false;render();
+}
+function vPush(){
+  if(push.estado==='nodisp')return '';
+  if(push.estado==='?'&&!push.revisando){push.revisando=true;pushRevisar().then(()=>{push.revisando=false;if(vista()==='ajustes')render()})}
+  const quienN=P[quien]?.n||'';
+  const cuerpo={
+    '?':'<p class="lead" style="margin:0">Revisando…</p>',
+    instalar:'<p class="lead" style="margin:0">Para recibir avisos en el iPhone, primero agrega la app a tu inicio: en Safari toca <b>Compartir › Agregar a inicio</b> y ábrela desde ese ícono. Luego vuelve aquí.</p>',
+    nosoporta:'<p class="lead" style="margin:0">Este navegador no permite notificaciones. En iPhone, usa la app agregada a tu inicio (iOS 16.4 o más nuevo).</p>',
+    bloqueado:'<p class="lead" style="margin:0">Las notificaciones están bloqueadas. Actívalas en <b>Ajustes del iPhone › Notificaciones › Finanzas</b> y vuelve a abrir la app.</p>',
+    apagado:`<p class="lead" style="margin:0">Te avisamos en este celular el día de cada pago fijo (8 a. m.): los de la casa y los de ${esc(quienN)}.</p>
+      <button class="pri" id="pushOn" ${push.ocupado?'disabled':''}>${svg('bell')}${push.ocupado?'Activando…':'Activar notificaciones'}</button>`,
+    activo:`<p class="lead" style="margin:0"><span class="tag ok">${svg('check','i fi')}Activadas</span> en este celular para ${esc(quienN)}. Llegan a las 8 a. m. el día de cada pago, aunque la app esté cerrada.</p>
+      <div class="row2" style="white-space:nowrap"><button id="pushTest" ${push.ocupado?'disabled':''}>${svg('bell')}Enviar prueba</button><button class="ghost" id="pushOff" ${push.ocupado?'disabled':''}>Desactivar</button></div>`
+  }[push.estado]||'';
+  return `<div class="card settings"><h2 style="margin:0;display:flex;align-items:center;gap:8px">${svg('bell')}Avisos de pagos</h2>${cuerpo}${push.msg?`<p class="lead" role="status" style="margin:0;font-size:14px">${esc(push.msg)}</p>`:''}</div>`;
 }
 
 /* ===== Render ===== */
@@ -833,9 +900,12 @@ $('main').addEventListener('click',async e=>{
   else if(b.dataset.fedit){const f=fijos.get(b.dataset.fedit);if(f)abrirFijo({...f})}
   else if('fnew' in b.dataset)abrirFijo(null,{amb:b.dataset.famb||'casa',nombre:b.dataset.fnew,cat:b.dataset.fcat,dia:+b.dataset.fdia||0});
   else if(b.id==='salir')store.logout();
+  else if(b.id==='pushOn')pushActivar();
+  else if(b.id==='pushTest')pushProbar();
+  else if(b.id==='pushOff')pushApagar();
 });
 $('main').addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;render()}});
-$('main').addEventListener('change',e=>{if(e.target.name==='yo'){quien=e.target.value;ls.set('fp_yo',quien)}});
+$('main').addEventListener('change',e=>{if(e.target.name==='yo'){quien=e.target.value;ls.set('fp_yo',quien);if(push.estado==='activo'&&push.sub){store.api({op:'psub',sub:push.sub.toJSON(),persona:quien}).catch(()=>{});render()}}});
 $('main').addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target;
   if(f.id==='cfgForm'){const d=Object.fromEntries(new FormData(f));for(const k in d)d[k]=Math.max(0,+d[k]||0);f.querySelector('button').blur();await guardarCfg(d);aviso('Ajustes guardados')}
@@ -860,6 +930,7 @@ const listo=(t,ok)=>{if(fin)return;fin=true;clearTimeout(timer);loaded=true;if(t
     if(!hayCache)listo();
     else if(!needLogin)soft();
     store.pintar();
+    pushRevisar().then(()=>{if(push.estado==='activo'&&push.sub)store.api({op:'psub',sub:push.sub.toJSON(),persona:quien}).catch(()=>{});if(vista()==='ajustes')render()});
     setInterval(store.sync,30000);
     document.addEventListener('visibilitychange',store.sync);
     addEventListener('online',store.sync);

@@ -58,13 +58,16 @@ En **Casa** (y en la pestaña de cada uno) está la tarjeta **Pagos fijos**: alq
 - En **Resumen** aparece solo lo que falta pagar del mes.
 - Se guardan en la pestaña **Pagos fijos** de la hoja.
 
-## Notificación en el iPhone el día del pago (Telegram)
-1. En Telegram, abre **@BotFather**, envía `/newbot`, ponle nombre y copia el **token**.
-2. Pega el token en `TELEGRAM_TOKEN` en `Codigo.gs`.
-3. Los dos abren el bot en Telegram y tocan **Iniciar**.
-4. En Apps Script ejecuta **conectarTelegram** (una vez), luego **probarNotificacion** y **activarAvisos**.
+## Notificación en el iPhone el día del pago
+Las manda la misma app (Web Push), sin otras apps.
+1. En el iPhone, abre la app desde el ícono de tu inicio (Safari › Compartir › Agregar a inicio). Requiere iOS 16.4 o más nuevo.
+2. En la app: **Ajustes › Avisos de pagos › Activar notificaciones** y acepta. Cada uno en su celular.
+3. Toca **Enviar prueba** para comprobarlo.
+4. En Apps Script ejecuta **activarAvisos** una vez: desde ahí, todos los días a las 8 a. m. avisa los pagos que vencen (casa a los dos, personales al dueño).
 
-## Avisos por correo el día del pago
+El script crea solo sus claves de seguridad (VAPID) y las guarda en las propiedades del proyecto.
+
+## Avisos por correo (opcional)
 El script revisa todos los días (8 a. m.) qué pagos fijos vencen y manda un correo: los de la casa a los dos, los personales solo al dueño. Si ya se registró el pago, no avisa. Con la app de Gmail llega como notificación al celular.
 
 1. En `Codigo.gs` llena `CORREOS` (y si quieres cambia `HORA_AVISO` o `AVISAR_DIAS_ANTES`).
