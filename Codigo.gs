@@ -7,6 +7,13 @@
  */
 const CLAVE = 'CAMBIA-ESTA-CLAVE';   // la misma que escribirán Diego y Ali en la app (larga, mejor)
 
+// ===== Avisos de pagos fijos por correo =====
+// Pon sus correos. Los pagos de la casa avisan a los dos; los personales, solo al dueño.
+const CORREOS = { diego: 'CORREO_DE_DIEGO@gmail.com', ali: 'CORREO_DE_ALI@gmail.com' };
+const HORA_AVISO = 8;          // hora del aviso (0 a 23), en la zona horaria del proyecto
+const AVISAR_DIAS_ANTES = 0;   // 0 = solo el mismo día · 1 = también el día anterior
+const APP_URL = 'https://diegovalleg.github.io/finanzas-pareja/#casa';
+
 const COLS = ['id', 'fecha', 'ambiente', 'tipo', 'persona', 'categoria', 'monto', 'detalle', 'creado', 'pago_fijo'];
 const FCOLS = ['id', 'nombre', 'ambiente', 'categoria', 'monto', 'dia', 'desde', 'creado', 'fechas_cambiadas'];
 const NOMBRES = { casa: 'Casa', diego: 'Diego', ali: 'Ali', gasto: 'Gasto', aporte: 'Aporte' };
@@ -179,3 +186,100 @@ function borrarFijo_(id) {
   const n = buscar_(h, id);
   if (n) h.deleteRow(n);
 }
+
+// ===== Avisos por correo =====
+// 1) Llena CORREOS arriba.  2) En el editor elige la función activarAvisos y pulsa Ejecutar (una sola vez).
+// Desde ahí, todos los días a la HORA_AVISO revisa qué pagos fijos vencen y manda el correo.
+
+function activarAvisos() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'avisarPagos')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('avisarPagos').timeBased().everyDays(1).atHour(HORA_AVISO).create();
+  Logger.log('Avisos activados: todos los días a las ' + HORA_AVISO + ':00 (' + Session.getScriptTimeZone() + ').');
+}
+
+function desactivarAvisos() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'avisarPagos')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  Logger.log('Avisos desactivados.');
+}
+
+// Manda ahora un correo de prueba con los próximos pagos pendientes, sin esperar al día.
+function probarAviso() { avisarPagos(true); }
+
+function avisarPagos(prueba) {
+  const tz = Session.getScriptTimeZone();
+  const hoy = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  const objetivos = [hoy];
+  for (let i = 1; i <= AVISAR_DIAS_ANTES; i++) objetivos.push(sumarDias_(hoy, i));
+
+  const movs = leerMovs_();
+  const pendientes = [];
+  // Se revisa este mes y el anterior (por si una fecha se cambió hacia este mes).
+  [mesDe_(hoy, -1), mesDe_(hoy, 0), mesDe_(hoy, 1)].forEach(ym => {
+    leerFijos_().forEach(f => {
+      if ((f.desde || '') > ym) return;
+      const fecha = (f.fechas && f.fechas[ym]) || (ym + '-' + pad_(Math.min(f.dia || 1, ultimoDia_(ym))));
+      const pagado = movs.some(m => m.fijo === f.id && m.fecha.slice(0, 7) === ym);
+      if (!pagado) pendientes.push({ f: f, fecha: fecha });
+    });
+  });
+
+  const aAvisar = prueba
+    ? pendientes.filter(x => x.fecha >= hoy).sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 5)
+    : pendientes.filter(x => objetivos.indexOf(x.fecha) >= 0);
+  if (!aAvisar.length) { if (prueba) Logger.log('No hay pagos pendientes próximos.'); return; }
+
+  // Agrupar por persona: casa -> los dos; personal -> solo el dueño.
+  const porPersona = { diego: [], ali: [] };
+  aAvisar.forEach(x => {
+    if (x.f.amb === 'casa') { porPersona.diego.push(x); porPersona.ali.push(x); }
+    else if (porPersona[x.f.amb]) porPersona[x.f.amb].push(x);
+  });
+
+  Object.keys(porPersona).forEach(k => {
+    const lista = porPersona[k], correo = CORREOS[k];
+    if (!lista.length || !correo || correo.indexOf('CORREO_DE_') === 0) return;
+    const total = lista.reduce((s, x) => s + (Number(x.f.monto) || 0), 0);
+    const deHoy = lista.filter(x => x.fecha === hoy);
+    const asunto = prueba ? 'Prueba: próximos pagos (' + soles_(total) + ')'
+      : deHoy.length === lista.length
+        ? (lista.length === 1 ? 'Hoy vence: ' + lista[0].f.nombre + ' ' + soles_(total) : 'Hoy vencen ' + lista.length + ' pagos (' + soles_(total) + ')')
+        : 'Pagos por vencer (' + soles_(total) + ')';
+    const filas = lista.map(x =>
+      '<tr><td style="padding:10px 12px;border-bottom:1px solid #e2e8e9">' +
+        '<b style="font-size:16px">' + esc_(x.f.nombre) + '</b><br>' +
+        '<span style="color:#5b6b6f;font-size:13px">' + (x.f.amb === 'casa' ? 'Casa' : (x.f.amb === 'diego' ? 'Diego' : 'Ali')) +
+        ' · ' + (x.fecha === hoy ? '<b style="color:#9a5b00">vence hoy</b>' : 'vence el ' + fechaLarga_(x.fecha)) + '</span></td>' +
+      '<td style="padding:10px 12px;border-bottom:1px solid #e2e8e9;text-align:right;font-weight:800;font-size:16px;white-space:nowrap">' + soles_(x.f.monto) + '</td></tr>'
+    ).join('');
+    const html =
+      '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#0f1a1c">' +
+      '<div style="background:#0b6b6b;color:#fff;border-radius:16px;padding:18px 20px">' +
+        '<div style="font-size:13px;opacity:.85">Finanzas en pareja · ' + fechaLarga_(hoy) + '</div>' +
+        '<div style="font-size:28px;font-weight:800;margin-top:4px">' + soles_(total) + '</div>' +
+        '<div style="font-size:14px;opacity:.9">' + (prueba ? 'Próximos pagos pendientes' : 'por pagar ' + (deHoy.length === lista.length ? 'hoy' : 'pronto')) + '</div></div>' +
+      '<table style="width:100%;border-collapse:collapse;margin:12px 0">' + filas + '</table>' +
+      '<a href="' + APP_URL + '" style="display:block;text-align:center;background:#0b6b6b;color:#fff;text-decoration:none;font-weight:700;padding:14px;border-radius:12px">Abrir la app y pagar</a>' +
+      '<p style="font-size:12px;color:#5b6b6f;text-align:center">Si ya pagaste, regístralo en la app con el botón Pagar y no te volverá a avisar.</p></div>';
+    MailApp.sendEmail({ to: correo, subject: asunto, htmlBody: html, name: 'Finanzas en pareja' });
+  });
+}
+
+function pad_(n) { return String(n).padStart(2, '0'); }
+function ultimoDia_(ym) { const p = ym.split('-').map(Number); return new Date(p[0], p[1], 0).getDate(); }
+function mesDe_(fecha, delta) { const p = fecha.split('-').map(Number); const d = new Date(p[0], p[1] - 1 + delta, 1); return d.getFullYear() + '-' + pad_(d.getMonth() + 1); }
+function sumarDias_(fecha, n) { const p = fecha.split('-').map(Number); const d = new Date(p[0], p[1] - 1, p[2] + n); return d.getFullYear() + '-' + pad_(d.getMonth() + 1) + '-' + pad_(d.getDate()); }
+function fechaLarga_(fecha) {
+  const p = fecha.split('-').map(Number), d = new Date(p[0], p[1] - 1, p[2]);
+  const dias = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'setiembre', 'octubre', 'noviembre', 'diciembre'];
+  return dias[d.getDay()] + ' ' + p[2] + ' de ' + meses[p[1] - 1];
+}
+function soles_(n) {
+  const v = (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).split('.');
+  return 'S/ ' + v[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + v[1];
+}
+function esc_(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }

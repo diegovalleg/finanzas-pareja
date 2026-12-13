@@ -58,6 +58,14 @@ En **Casa** (y en la pestaña de cada uno) está la tarjeta **Pagos fijos**: alq
 - En **Resumen** aparece solo lo que falta pagar del mes.
 - Se guardan en la pestaña **Pagos fijos** de la hoja.
 
+## Avisos por correo el día del pago
+El script revisa todos los días (8 a. m.) qué pagos fijos vencen y manda un correo: los de la casa a los dos, los personales solo al dueño. Si ya se registró el pago, no avisa. Con la app de Gmail llega como notificación al celular.
+
+1. En `Codigo.gs` llena `CORREOS` (y si quieres cambia `HORA_AVISO` o `AVISAR_DIAS_ANTES`).
+2. En Apps Script › **Configuración del proyecto**, revisa que la zona horaria sea **(GMT-05:00) Lima**.
+3. Arriba elige la función **activarAvisos** y pulsa **Ejecutar** (una sola vez). Acepta los permisos.
+4. Para probar ya: elige **probarAviso** y pulsa **Ejecutar**. Para apagarlos: **desactivarAvisos**.
+
 ## Cómo se sincroniza
 - Lo que registra uno se sube a la hoja al momento. El otro lo ve al abrir la app o, si ya la tiene abierta, en menos de un minuto.
 - **Sin internet:** la app abre con la última copia y los cambios quedan en espera en ese dispositivo (arriba dice "Sin conexión · N cambios por subir"). Cuando vuelve la conexión se suben solos, en orden. No se pierden aunque cierres la app.
