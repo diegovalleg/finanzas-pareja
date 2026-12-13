@@ -247,7 +247,8 @@ dialog[open]{animation:up .28s var(--ease)}
 .fsum{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--mut);margin-bottom:8px}
 .fsum b{color:var(--ink);font-size:16px}
 .fijos .list{margin-top:10px}
-.fx{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--rule)}
+.fx{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
+.fr{display:grid;justify-items:end;gap:6px}
 .fx:last-child{border-bottom:0}
 .fbtn{all:unset;display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer;border-radius:12px;min-width:0}
 .fbtn:focus-visible{outline:3px solid var(--a);outline-offset:2px}
@@ -255,13 +256,23 @@ dialog[open]{animation:up .28s var(--ease)}
 .ftx .t1{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ftx .t2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
 .fx .amt{font-weight:800;white-space:nowrap}
+.cal{width:48px;height:52px;border-radius:14px;display:grid;place-content:center;text-align:center;line-height:1.05;background:var(--card2);border:1px solid var(--rule);flex:none}
+.cal b{font-size:20px;font-weight:800;letter-spacing:-.02em}
+.cal small{font-size:11px;font-weight:700;text-transform:uppercase;color:var(--mut);letter-spacing:.04em}
+.cal.ok{background:color-mix(in srgb,var(--ok) 12%,transparent);border-color:transparent;color:var(--ok)}
+.cal.bad{background:color-mix(in srgb,var(--bad) 12%,transparent);border-color:transparent;color:var(--bad)}
+.cal.due{background:color-mix(in srgb,var(--warn) 14%,transparent);border-color:transparent;color:var(--warn)}
+.cal.ok small,.cal.bad small,.cal.due small{color:inherit}
+.ftx .t1{font-size:16px}
+.ftx .fic{width:16px;height:16px;color:var(--mut)}
+.fdate{font-size:13px;color:var(--mut);font-weight:600;white-space:nowrap}
 .fx.done .amt{color:var(--mut)}
 .fx .tag{padding:2px 8px}
 .tag{color:var(--mut);background:var(--card2)}
 .tag.due{color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent)}
 button.sm{min-height:44px;padding:0 14px;font-size:14px;border-radius:12px}
-.paid{width:44px;height:44px;display:grid;place-items:center;color:var(--ok)}
-.paid svg{width:24px;height:24px;stroke-width:2.5}
+.paid{min-height:44px;display:inline-flex;align-items:center;gap:4px;color:var(--ok);font-weight:700;font-size:14px}
+.paid svg{width:20px;height:20px;stroke-width:2.5}
 .chips .qa{min-height:44px;padding:0 14px;border-radius:999px;font-size:14px;font-weight:600}
 .chips .qa svg{width:18px;height:18px;color:var(--pri)}
 button.danger{color:var(--bad);margin-right:auto}
@@ -567,16 +578,18 @@ const icFijo=f=>{const n=(f.nombre||'').toLowerCase();
   return /luz|electr/.test(n)?'zap':/agua/.test(n)?'drop':/internet|wifi|cable|fibra/.test(n)?'wifi':/alquiler|renta|depa/.test(n)?'casa':/manten/.test(n)?'tool':/comida|mercado|super/.test(n)?'cart':/celular|plan|movil/.test(n)?'phone':CAT_IC[f.cat]||'repeat'};
 const ultimoDia=s=>{const[y,m]=s.split('-').map(Number);return new Date(y,m,0).getDate()};
 const vence=f=>ym+'-'+pad(Math.min(+f.dia||1,ultimoDia(ym)));
+const fechaCorta=d=>{const[y,m,x]=d.split('-').map(Number);return new Date(y,m-1,x).toLocaleDateString('es-PE',{weekday:'short',day:'numeric',month:'short'}).replace(/\./g,'').replace(',','')};
+const mesCorto=d=>{const[y,m]=d.split('-').map(Number);return new Date(y,m-1,1).toLocaleDateString('es-PE',{month:'short'}).replace('.','')};
 const fijosDe=amb=>[...fijos.values()].filter(f=>(amb==='todos'||f.amb===amb)&&(f.desde||'')<=ym);
 const pagoDe=f=>lista(m=>delMes(m)&&m.fijo===f.id);
 function estadoFijo(f,pagos){
-  if(pagos.length){const d=pagos[0].fecha.split('-').map(Number);return['ok',`Pagado el ${d[2]}`]}
+  if(pagos.length)return['ok','Pagado'];
   const v=vence(f),t=hoy();
   if(v<t)return['bad',ym<t.slice(0,7)?'No se pagó':'Vencido'];
   const dias=Math.round((new Date(v)-new Date(t))/864e5);
-  if(dias===0)return['due','Vence hoy'];
-  if(dias<=3)return['due',`Vence en ${dias} ${dias===1?'día':'días'}`];
-  return['',`Vence el ${+v.slice(8)}`];
+  if(dias===0)return['due','Hoy'];
+  if(dias<=3)return['due',`En ${dias} ${dias===1?'día':'días'}`];
+  return['','Pendiente'];
 }
 /* amb: 'casa' | 'diego' | 'ali' | 'todos' · soloPend: solo lo que falta pagar (para Resumen) */
 function cardFijos(amb,soloPend){
@@ -603,10 +616,10 @@ function cardFijos(amb,soloPend){
     <div class="track" role="progressbar" aria-label="Pagos fijos pagados" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${tot?Math.round(pag/tot*100):0}"><i style="width:${tot?Math.min(pag/tot,1)*100:0}%;background:var(--ok)"></i></div>
     ${esCasa&&meta&&!soloPend?`<p class="lead" style="margin:8px 0 0;font-size:13px">Los pagos fijos son el ${Math.round(tot/meta*100)}% del presupuesto de la casa.</p>`:''}
     <ul class="list">${show.map(({f,p,st,pagado})=>`<li class="fx ${p.length?'done':''}">
-      <button class="fbtn" data-fedit="${esc(f.id)}" aria-label="Editar ${esc(f.nombre)}"><span class="ic ${p.length?'ap':''}">${svg(icFijo(f))}</span>
-        <span class="ftx"><span class="t1">${esc(f.nombre)}</span><span class="t2"><span class="tag ${st[0]}">${st[1]}</span>${amb==='todos'?`<span class="who"><i style="background:${f.amb==='casa'?'var(--pri)':P[f.amb]?.c}"></i>${f.amb==='casa'?'Casa':P[f.amb]?.n}</span>`:''}</span></span></button>
-      <span class="amt">${fmt(p.length?pagado:f.monto)}</span>
-      ${p.length?`<span class="paid" role="img" aria-label="Pagado">${svg('check')}</span>`:`<button class="pri sm" data-pay="${esc(f.id)}" aria-label="Pagar ${esc(f.nombre)}">Pagar</button>`}
+      <button class="fbtn" data-fedit="${esc(f.id)}" aria-label="Editar ${esc(f.nombre)}">${(()=>{const d=p.length?p[0].fecha:vence(f);return `<span class="cal ${st[0]}" aria-hidden="true"><b>${+d.slice(8)}</b><small>${mesCorto(d)}</small></span>`})()}
+        <span class="ftx"><span class="t1">${esc(f.nombre)}</span><span class="fdate">${p.length?'Pagado el ':'Pago el '}${fechaCorta(p.length?p[0].fecha:vence(f))}</span><span class="t2"><span class="tag ${st[0]}">${st[1]}</span>${amb==='todos'?`<span class="who"><i style="background:${f.amb==='casa'?'var(--pri)':P[f.amb]?.c}"></i>${f.amb==='casa'?'Casa':P[f.amb]?.n}</span>`:''}</span></span></button>
+      <span class="fr"><span class="amt">${fmt(p.length?pagado:f.monto)}</span>
+      ${p.length?`<span class="paid" role="img" aria-label="Pagado">${svg('check')}Pagado</span>`:`<button class="pri sm" data-pay="${esc(f.id)}" aria-label="Pagar ${esc(f.nombre)}">Pagar</button>`}</span>
     </li>`).join('')}</ul></section>`;
 }
 function pagarFijo(id){
@@ -622,7 +635,7 @@ function abrirFijo(f,pre){
   <label>Monto de cada mes<div class="amount"><em>S/</em><input name="monto" id="monto" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" value="${f.monto||''}" aria-describedby="montoErr"></div><small>Si cambia cada mes (como la luz), pon un aproximado. Al pagar lo ajustas.</small><span class="err" id="montoErr" role="alert"></span></label>
   <div class="lbl">¿De quién es?<div class="seg" role="radiogroup">${[['casa','Casa'],['diego','Diego'],['ali','Ali']].map(([k,l])=>`<label><input type="radio" name="amb" value="${k}" ${f.amb===k?'checked':''}><span>${l}</span></label>`).join('')}</div></div>
   <div id="dyn"></div>
-  <label>Vence el día<input name="dia" type="number" inputmode="numeric" min="1" max="31" step="1" required value="${+f.dia||1}"><small>Del 1 al 31. En meses más cortos se toma el último día.</small></label>
+  <label>Día de pago de cada mes<input name="dia" type="number" inputmode="numeric" min="1" max="31" step="1" required value="${+f.dia||1}"><small>Del 1 al 31. En meses más cortos se toma el último día.</small></label>
   <div class="foot">${ed?`<button type="button" class="ghost danger" id="fBorrar">${svg('trash')}Borrar</button>`:''}<button type="button" id="cancelar">Cancelar</button><button class="pri" type="submit" id="okBtn">${ed?'Guardar':'Agregar pago fijo'}</button></div>`;
   const dyn=()=>{const amb=s.amb.value,cats=amb==='casa'?CAT_CASA:CAT_PER,sel=cats.some(c=>c[0]===f.cat)?f.cat:cats[0][0];
     $('dyn').innerHTML=`<div class="lbl">Categoría<div class="chips" role="radiogroup">${cats.map(([c,i])=>`<label><input type="radio" name="cat" value="${esc(c)}" ${c===sel?'checked':''}><span>${svg(i)}${esc(c)}</span></label>`).join('')}</div></div>`};
