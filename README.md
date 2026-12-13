@@ -50,6 +50,13 @@ Después de editar `Codigo.gs` en Apps Script, ve a **Implementar > Administrar 
 ### Si cambias index.html
 En `sw.js` sube el número de `VERSION` (por ejemplo `fp-v2` → `fp-v3`) para que los celulares descarguen la versión nueva.
 
+## Pagos fijos
+En **Casa** (y en la pestaña de cada uno) está la tarjeta **Pagos fijos**: alquiler, luz, agua, internet, mantenimiento, comida, o lo que quieran.
+- Cada uno tiene monto estimado y día de vencimiento. La app muestra si ya se pagó, si vence pronto o si está vencido.
+- **Pagar** abre el formulario ya lleno; si el monto cambió (la luz, por ejemplo) se ajusta ahí. Queda como gasto del mes.
+- En **Resumen** aparece solo lo que falta pagar del mes.
+- Se guardan en la pestaña **Pagos fijos** de la hoja.
+
 ## Cómo se sincroniza
 - Lo que registra uno se sube a la hoja al momento. El otro lo ve al abrir la app o, si ya la tiene abierta, en menos de un minuto.
 - **Sin internet:** la app abre con la última copia y los cambios quedan en espera en ese dispositivo (arriba dice "Sin conexión · N cambios por subir"). Cuando vuelve la conexión se suben solos, en orden. No se pierden aunque cierres la app.

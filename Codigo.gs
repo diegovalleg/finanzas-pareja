@@ -7,7 +7,8 @@
  */
 const CLAVE = 'CAMBIA-ESTA-CLAVE';   // la misma que escribirán Diego y Ali en la app (larga, mejor)
 
-const COLS = ['id', 'fecha', 'ambiente', 'tipo', 'persona', 'categoria', 'monto', 'detalle', 'creado'];
+const COLS = ['id', 'fecha', 'ambiente', 'tipo', 'persona', 'categoria', 'monto', 'detalle', 'creado', 'pago_fijo'];
+const FCOLS = ['id', 'nombre', 'ambiente', 'categoria', 'monto', 'dia', 'desde', 'creado'];
 const NOMBRES = { casa: 'Casa', diego: 'Diego', ali: 'Ali', gasto: 'Gasto', aporte: 'Aporte' };
 
 // Abrir la URL en el navegador solo confirma que el script funciona. No muestra datos.
@@ -22,7 +23,7 @@ function doPost(e) {
   if (CLAVE === 'CAMBIA-ESTA-CLAVE') return salida_({ error: 'configura' });
   if (!b || b.clave !== CLAVE) return salida_({ error: 'clave' });
 
-  if (b.op === 'get') return salida_({ movs: leerMovs_(), cfg: leerCfg_() });
+  if (b.op === 'get') return salida_({ movs: leerMovs_(), cfg: leerCfg_(), fijos: leerFijos_() });
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return salida_({ error: 'ocupado' });
@@ -30,6 +31,8 @@ function doPost(e) {
     if (b.op === 'set') guardarMov_(b.m);
     else if (b.op === 'del') borrarMov_(String(b.id));
     else if (b.op === 'cfg') guardarCfg_(b.cfg || {});
+    else if (b.op === 'fset') guardarFijo_(b.f);
+    else if (b.op === 'fdel') borrarFijo_(String(b.id));
     else return salida_({ error: 'op' });
     SpreadsheetApp.flush();
     return salida_({ ok: true });
@@ -53,7 +56,13 @@ function hoja_(nombre, encabezado) {
   }
   return h;
 }
-const movsHoja_ = () => hoja_('Movimientos', COLS);
+const movsHoja_ = () => {
+  const h = hoja_('Movimientos', COLS);
+  // Hojas creadas con la versión anterior: agrega la columna nueva si falta.
+  if (h.getLastColumn() < COLS.length) h.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold');
+  return h;
+};
+const fijosHoja_ = () => hoja_('Pagos fijos', FCOLS);
 const cfgHoja_ = () => hoja_('Ajustes', ['clave', 'valor']);
 
 function texto_(v) {
@@ -80,7 +89,8 @@ function leerMovs_() {
     out.push({
       id: String(r[0]), fecha: texto_(r[1]),
       amb: texto_(r[2]).toLowerCase(), tipo: texto_(r[3]).toLowerCase(), persona: texto_(r[4]).toLowerCase(),
-      cat: texto_(r[5]), monto: Math.round(num_(r[6]) * 100) / 100, desc: texto_(r[7]), creado: Number(r[8]) || 0
+      cat: texto_(r[5]), monto: Math.round(num_(r[6]) * 100) / 100, desc: texto_(r[7]), creado: Number(r[8]) || 0,
+      fijo: texto_(r[9])
     });
   }
   return out;
@@ -88,7 +98,7 @@ function leerMovs_() {
 
 function fila_(m) {
   return [String(m.id), String(m.fecha), NOMBRES[m.amb] || m.amb, NOMBRES[m.tipo] || m.tipo,
-          NOMBRES[m.persona] || m.persona, m.cat || '', num_(m.monto), m.desc || '', Number(m.creado) || Date.now()];
+          NOMBRES[m.persona] || m.persona, m.cat || '', num_(m.monto), m.desc || '', Number(m.creado) || Date.now(), m.fijo || ''];
 }
 
 function buscar_(h, id) {
@@ -124,4 +134,37 @@ function guardarCfg_(c) {
   const filas = Object.keys(c).map(k => [k, num_(c[k])]);
   if (h.getLastRow() > 1) h.getRange(2, 1, h.getLastRow() - 1, 2).clearContent();
   if (filas.length) h.getRange(2, 1, filas.length, 2).setValues(filas);
+}
+
+// ===== Pagos fijos (alquiler, luz, agua, internet…) =====
+function leerFijos_() {
+  const v = fijosHoja_().getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < v.length; i++) {
+    const r = v[i];
+    if (!r[0]) continue;
+    out.push({
+      id: String(r[0]), nombre: texto_(r[1]), amb: texto_(r[2]).toLowerCase(), cat: texto_(r[3]),
+      monto: Math.round(num_(r[4]) * 100) / 100, dia: Math.min(Math.max(Math.round(num_(r[5])) || 1, 1), 31),
+      desde: texto_(r[6]), creado: Number(r[7]) || 0
+    });
+  }
+  return out;
+}
+
+function guardarFijo_(f) {
+  if (!f || !f.id) return;
+  const h = fijosHoja_();
+  const n = buscar_(h, String(f.id));
+  const rango = n ? h.getRange(n, 1, 1, FCOLS.length) : h.getRange(h.getLastRow() + 1, 1, 1, FCOLS.length);
+  rango.offset(0, 0, 1, 1).setNumberFormat('@');
+  rango.offset(0, 6, 1, 1).setNumberFormat('@'); // "desde" (AAAA-MM) como texto
+  rango.setValues([[String(f.id), f.nombre || '', NOMBRES[f.amb] || f.amb, f.cat || '', num_(f.monto),
+                    Number(f.dia) || 1, String(f.desde || ''), Number(f.creado) || Date.now()]]);
+}
+
+function borrarFijo_(id) {
+  const h = fijosHoja_();
+  const n = buscar_(h, id);
+  if (n) h.deleteRow(n);
 }
