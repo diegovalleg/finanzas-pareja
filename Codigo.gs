@@ -7,11 +7,10 @@
  */
 const CLAVE = 'CAMBIA-ESTA-CLAVE';   // la misma que escribirán Diego y Ali en la app (larga, mejor)
 
-// ===== Avisos de pagos fijos (notificación en el iPhone y/o correo) =====
-// Los pagos de la casa avisan a los dos; los personales, solo al dueño.
-// Notificación en el celular con la app gratuita ntfy: cada uno se suscribe a SU tema.
-// Inventen nombres largos y difíciles de adivinar (quien sepa el nombre puede leer los avisos).
-const NTFY = { diego: 'TEMA_DE_DIEGO', ali: 'TEMA_DE_ALI' };
+// ===== Avisos de pagos fijos (notificación en el iPhone por Telegram y/o correo) =====
+// 1) En Telegram habla con @BotFather, envía /newbot y copia el token que te da.
+// 2) Los dos abren el bot y tocan "Iniciar".  3) Ejecuta conectarTelegram (una vez).
+const TELEGRAM_TOKEN = 'PEGA_AQUI_EL_TOKEN_DEL_BOT';
 // Correo (opcional). Déjalo así si solo quieren la notificación.
 const CORREOS = { diego: 'CORREO_DE_DIEGO@gmail.com', ali: 'CORREO_DE_ALI@gmail.com' };
 const HORA_AVISO = 8;          // hora del aviso (0 a 23), en la zona horaria del proyecto
@@ -213,16 +212,30 @@ function desactivarAvisos() {
 // Manda ahora un aviso de prueba con los próximos pagos pendientes, sin esperar al día.
 function probarAviso() { avisarPagos(true); }
 
+// Registra los chats de Telegram de los dos (después de que cada uno tocó "Iniciar" en el bot).
+function conectarTelegram() {
+  if (TELEGRAM_TOKEN.indexOf('PEGA_') === 0) { Logger.log('Falta pegar el token del bot en TELEGRAM_TOKEN.'); return; }
+  const r = tg_('getUpdates', {});
+  if (!r.ok) { Logger.log('Telegram respondió: ' + JSON.stringify(r)); return; }
+  const chats = chatsTelegram_();
+  r.result.forEach(u => {
+    const m = u.message || u.my_chat_member;
+    if (m && m.chat && m.chat.type === 'private') chats[m.chat.id] = [m.chat.first_name, m.chat.last_name, m.chat.username].filter(Boolean).join(' ');
+  });
+  PropertiesService.getScriptProperties().setProperty('tg_chats', JSON.stringify(chats));
+  const ids = Object.keys(chats);
+  if (!ids.length) { Logger.log('Nadie ha tocado "Iniciar" en el bot todavía. Ábranlo en Telegram, toquen Iniciar y vuelvan a ejecutar.'); return; }
+  ids.forEach(id => tg_('sendMessage', { chat_id: id, text: '✅ Listo. Aquí te llegarán los avisos de pagos de Finanzas en pareja.' }));
+  Logger.log('Conectados: ' + ids.map(id => chats[id]).join(', '));
+}
+
 // Prueba solo la notificación (no depende de los pagos). Mira el resultado en "Registro de ejecución".
 function probarNotificacion() {
-  Object.keys(NTFY).forEach(k => {
-    const tema = NTFY[k];
-    if (!tema || tema.indexOf('TEMA_DE_') === 0) { Logger.log(k + ': falta poner su tema en NTFY (línea 15).'); return; }
-    const r = UrlFetchApp.fetch('https://ntfy.sh', {
-      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-      payload: JSON.stringify({ topic: tema, title: 'Prueba de Finanzas en pareja', message: 'Si ves esto, las notificaciones funcionan.', click: APP_URL, tags: ['white_check_mark'] })
-    });
-    Logger.log(k + ' (' + tema + '): ntfy respondió ' + r.getResponseCode() + (r.getResponseCode() === 200 ? ' — enviada.' : ' — ' + r.getContentText()));
+  const chats = chatsTelegram_(), ids = Object.keys(chats);
+  if (!ids.length) { Logger.log('No hay nadie conectado. Ejecuta conectarTelegram primero.'); return; }
+  ids.forEach(id => {
+    const r = enviarTelegram_(id, '<b>Prueba de Finanzas en pareja</b>\nSi ves esto, las notificaciones funcionan.');
+    Logger.log(chats[id] + ': ' + (r.ok ? 'enviada.' : 'falló — ' + JSON.stringify(r)));
   });
 }
 
@@ -250,6 +263,8 @@ function avisarPagos(prueba) {
   Logger.log('Hoy: ' + hoy + ' · pagos fijos en la hoja: ' + leerFijos_().length + ' · pendientes: ' + pendientes.length + ' · a avisar: ' + aAvisar.length);
   if (!aAvisar.length) { Logger.log(prueba ? 'No hay pagos pendientes próximos: crea un pago fijo en la app (y ábrela para que se suba a la hoja).' : 'Hoy no vence ningún pago pendiente.'); return; }
 
+  notificar_(aAvisar, hoy, prueba);
+
   // Agrupar por persona: casa -> los dos; personal -> solo el dueño.
   const porPersona = { diego: [], ali: [] };
   aAvisar.forEach(x => {
@@ -260,7 +275,6 @@ function avisarPagos(prueba) {
   Object.keys(porPersona).forEach(k => {
     const lista = porPersona[k];
     if (!lista.length) return;
-    notificar_(k, lista, hoy, prueba);
     const correo = CORREOS[k];
     if (!correo || correo.indexOf('CORREO_DE_') === 0) return;
     const total = lista.reduce((s, x) => s + (Number(x.f.monto) || 0), 0);
@@ -289,24 +303,40 @@ function avisarPagos(prueba) {
   });
 }
 
-// Notificación al iPhone/Android por ntfy.sh
-function notificar_(k, lista, hoy, prueba) {
-  const tema = NTFY[k];
-  if (!tema || tema.indexOf('TEMA_DE_') === 0) { Logger.log(k + ': sin tema de ntfy, no se notifica.'); return; }
-  const total = lista.reduce((s, x) => s + (Number(x.f.monto) || 0), 0);
-  const todosHoy = lista.every(x => x.fecha === hoy);
-  const titulo = prueba ? 'Prueba: próximos pagos'
-    : lista.length === 1 ? (todosHoy ? 'Hoy vence: ' : 'Por vencer: ') + lista[0].f.nombre
-    : (todosHoy ? 'Hoy vencen ' : 'Por vencer: ') + lista.length + ' pagos';
-  const cuerpo = lista.map(x => x.f.nombre + ' · ' + soles_(x.f.monto) + (x.f.amb === 'casa' ? ' (casa)' : '') +
-    (x.fecha === hoy ? '' : ' · ' + fechaLarga_(x.fecha))).join('\n') +
-    (lista.length > 1 ? '\nTotal: ' + soles_(total) : '') + '\nToca para abrir la app.';
-  const r = UrlFetchApp.fetch('https://ntfy.sh', {
-    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    payload: JSON.stringify({ topic: tema, title: titulo, message: cuerpo, click: APP_URL,
-                              tags: ['moneybag'], priority: todosHoy && !prueba ? 4 : 3 })
+// Notificación al celular por Telegram: un mensaje por chat con los pagos de la casa y los suyos.
+// Si el nombre de Telegram no dice "Diego", "Ali" o "Allison", le llegan todos.
+function notificar_(items, hoy, prueba) {
+  const chats = chatsTelegram_(), ids = Object.keys(chats);
+  if (!ids.length) { Logger.log('Telegram: nadie conectado (ejecuta conectarTelegram).'); return; }
+  ids.forEach(id => {
+    const nombre = (chats[id] || '').toLowerCase();
+    const quien = /diego/.test(nombre) ? 'diego' : /(^|\s)ali|allison|alli/.test(nombre) ? 'ali' : null;
+    const lista = items.filter(x => x.f.amb === 'casa' || !quien || x.f.amb === quien);
+    if (!lista.length) return;
+    const total = lista.reduce((s, x) => s + (Number(x.f.monto) || 0), 0);
+    const todosHoy = lista.every(x => x.fecha === hoy);
+    const titulo = prueba ? 'Prueba: próximos pagos'
+      : lista.length === 1 ? (todosHoy ? '🔔 Hoy vence: ' : 'Por vencer: ') + lista[0].f.nombre
+      : (todosHoy ? '🔔 Hoy vencen ' : 'Por vencer: ') + lista.length + ' pagos';
+    const cuerpo = lista.map(x => '• ' + esc_(x.f.nombre) + ' — <b>' + soles_(x.f.monto) + '</b>' +
+      (x.f.amb === 'casa' ? ' (casa)' : x.f.amb === 'diego' ? ' (Diego)' : ' (Ali)') +
+      (x.fecha === hoy ? '' : ' · ' + fechaLarga_(x.fecha))).join('\n') + (lista.length > 1 ? '\nTotal: <b>' + soles_(total) + '</b>' : '');
+    const r = enviarTelegram_(id, '<b>' + esc_(titulo) + '</b>\n' + cuerpo);
+    Logger.log(chats[id] + ': ' + (r.ok ? 'enviada' : 'falló — ' + JSON.stringify(r)));
   });
-  Logger.log(k + ': notificación ' + (r.getResponseCode() === 200 ? 'enviada' : 'falló (' + r.getResponseCode() + '): ' + r.getContentText()));
+}
+
+function chatsTelegram_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('tg_chats') || '{}'); } catch (e) { return {}; }
+}
+function enviarTelegram_(chatId, html) {
+  return tg_('sendMessage', { chat_id: chatId, text: html, parse_mode: 'HTML', disable_web_page_preview: true,
+    reply_markup: { inline_keyboard: [[{ text: 'Abrir la app y pagar', url: APP_URL }]] } });
+}
+function tg_(metodo, datos) {
+  const r = UrlFetchApp.fetch('https://api.telegram.org/bot' + TELEGRAM_TOKEN + '/' + metodo, {
+    method: 'post', contentType: 'application/json', payload: JSON.stringify(datos), muteHttpExceptions: true });
+  try { return JSON.parse(r.getContentText()); } catch (e) { return { ok: false, error: r.getContentText() }; }
 }
 
 function pad_(n) { return String(n).padStart(2, '0'); }
