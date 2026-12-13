@@ -7,8 +7,12 @@
  */
 const CLAVE = 'CAMBIA-ESTA-CLAVE';   // la misma que escribirán Diego y Ali en la app (larga, mejor)
 
-// ===== Avisos de pagos fijos por correo =====
-// Pon sus correos. Los pagos de la casa avisan a los dos; los personales, solo al dueño.
+// ===== Avisos de pagos fijos (notificación en el iPhone y/o correo) =====
+// Los pagos de la casa avisan a los dos; los personales, solo al dueño.
+// Notificación en el celular con la app gratuita ntfy: cada uno se suscribe a SU tema.
+// Inventen nombres largos y difíciles de adivinar (quien sepa el nombre puede leer los avisos).
+const NTFY = { diego: 'TEMA_DE_DIEGO', ali: 'TEMA_DE_ALI' };
+// Correo (opcional). Déjalo así si solo quieren la notificación.
 const CORREOS = { diego: 'CORREO_DE_DIEGO@gmail.com', ali: 'CORREO_DE_ALI@gmail.com' };
 const HORA_AVISO = 8;          // hora del aviso (0 a 23), en la zona horaria del proyecto
 const AVISAR_DIAS_ANTES = 0;   // 0 = solo el mismo día · 1 = también el día anterior
@@ -240,8 +244,11 @@ function avisarPagos(prueba) {
   });
 
   Object.keys(porPersona).forEach(k => {
-    const lista = porPersona[k], correo = CORREOS[k];
-    if (!lista.length || !correo || correo.indexOf('CORREO_DE_') === 0) return;
+    const lista = porPersona[k];
+    if (!lista.length) return;
+    notificar_(k, lista, hoy, prueba);
+    const correo = CORREOS[k];
+    if (!correo || correo.indexOf('CORREO_DE_') === 0) return;
     const total = lista.reduce((s, x) => s + (Number(x.f.monto) || 0), 0);
     const deHoy = lista.filter(x => x.fecha === hoy);
     const asunto = prueba ? 'Prueba: próximos pagos (' + soles_(total) + ')'
@@ -266,6 +273,26 @@ function avisarPagos(prueba) {
       '<p style="font-size:12px;color:#5b6b6f;text-align:center">Si ya pagaste, regístralo en la app con el botón Pagar y no te volverá a avisar.</p></div>';
     MailApp.sendEmail({ to: correo, subject: asunto, htmlBody: html, name: 'Finanzas en pareja' });
   });
+}
+
+// Notificación al iPhone/Android por ntfy.sh
+function notificar_(k, lista, hoy, prueba) {
+  const tema = NTFY[k];
+  if (!tema || tema.indexOf('TEMA_DE_') === 0) return;
+  const total = lista.reduce((s, x) => s + (Number(x.f.monto) || 0), 0);
+  const todosHoy = lista.every(x => x.fecha === hoy);
+  const titulo = prueba ? 'Prueba: próximos pagos'
+    : lista.length === 1 ? (todosHoy ? 'Hoy vence: ' : 'Por vencer: ') + lista[0].f.nombre
+    : (todosHoy ? 'Hoy vencen ' : 'Por vencer: ') + lista.length + ' pagos';
+  const cuerpo = lista.map(x => x.f.nombre + ' · ' + soles_(x.f.monto) + (x.f.amb === 'casa' ? ' (casa)' : '') +
+    (x.fecha === hoy ? '' : ' · ' + fechaLarga_(x.fecha))).join('\n') +
+    (lista.length > 1 ? '\nTotal: ' + soles_(total) : '') + '\nToca para abrir la app.';
+  const r = UrlFetchApp.fetch('https://ntfy.sh', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ topic: tema, title: titulo, message: cuerpo, click: APP_URL,
+                              tags: ['moneybag'], priority: todosHoy && !prueba ? 4 : 3 })
+  });
+  if (r.getResponseCode() >= 300) Logger.log('ntfy respondió ' + r.getResponseCode() + ': ' + r.getContentText());
 }
 
 function pad_(n) { return String(n).padStart(2, '0'); }

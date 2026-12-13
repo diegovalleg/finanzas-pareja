@@ -58,6 +58,12 @@ En **Casa** (y en la pestaña de cada uno) está la tarjeta **Pagos fijos**: alq
 - En **Resumen** aparece solo lo que falta pagar del mes.
 - Se guardan en la pestaña **Pagos fijos** de la hoja.
 
+## Notificación en el iPhone el día del pago
+1. Instalen la app gratuita **ntfy** (App Store) y permitan notificaciones.
+2. Cada uno, en ntfy: **+** › suscribirse a su tema (un nombre largo inventado; no lo compartan).
+3. En `Codigo.gs` pongan esos nombres en `NTFY = { diego: '…', ali: '…' }`.
+4. Ejecuten **activarAvisos** una vez (y **probarAviso** para probar).
+
 ## Avisos por correo el día del pago
 El script revisa todos los días (8 a. m.) qué pagos fijos vencen y manda un correo: los de la casa a los dos, los personales solo al dueño. Si ya se registró el pago, no avisa. Con la app de Gmail llega como notificación al celular.
 
