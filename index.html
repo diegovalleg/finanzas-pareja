@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#f3f6f6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0a1113" media="(prefers-color-scheme: dark)">
 <title>Finanzas en pareja</title>
@@ -202,11 +202,12 @@ ul.list{list-style:none;margin:0;padding:0}
 @media(min-width:760px){.fab{bottom:28px;right:32px}}
 
 /* ===== Hoja de agregar ===== */
-dialog{border:0;padding:0;background:var(--card);color:var(--ink);width:100%;max-width:520px;max-height:92dvh;border-radius:26px;overflow:auto;box-shadow:0 20px 60px #0005}
+dialog{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;margin:auto;border:0;padding:0;background:var(--card);color:var(--ink);width:100%;max-width:520px;max-height:92dvh;border-radius:26px;overflow:auto;box-shadow:0 20px 60px #0005}
 dialog::backdrop{background:#0009;backdrop-filter:blur(2px)}
-dialog[open]{animation:up .28s var(--ease)}
+dialog[open]{animation:aparece .18s ease-out}
+@keyframes aparece{from{opacity:0;transform:scale(.97)}}
 @keyframes up{from{transform:translateY(24px);opacity:0}}
-@media(max-width:759px){dialog[open]{margin:auto 0 0;max-width:none;border-radius:26px 26px 0 0;padding-bottom:env(safe-area-inset-bottom)}}
+@media(max-width:759px){dialog{width:calc(100% - 24px);max-height:calc(100dvh - 48px - env(safe-area-inset-top) - env(safe-area-inset-bottom));border-radius:22px}}
 .sheet{display:grid;gap:16px;padding:20px}
 .sheet .hd{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .sheet .hd h2{font-size:20px}
@@ -285,6 +286,74 @@ button.danger{color:var(--bad);margin-right:auto}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .login{max-width:420px;margin:40px auto;display:grid;gap:14px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ===== Sin zoom y compacto en celular ===== */
+html{touch-action:manipulation}
+html.modal,html.modal body{overflow:hidden;overscroll-behavior:none}
+@media(max-width:759px){
+  body{font-size:15px}
+  h1{font-size:15px}
+  h2{font-size:16px;margin-bottom:10px}
+  .logo{width:32px;height:32px;border-radius:10px}
+  .top{padding-block:8px}
+  .mes strong{font-size:13px}
+  main{padding-block:14px calc(140px + env(safe-area-inset-bottom))}
+  .lead{font-size:14px}
+  button{font-size:15px;padding:0 14px}
+  input,select{min-height:44px;font-size:15px;padding:8px 12px}
+  label,.lbl{font-size:13px;gap:5px}
+  .card{padding:14px;border-radius:18px}
+  section.card h2{margin-bottom:10px}
+  .vault{padding:16px 16px 14px;border-radius:22px;margin-bottom:12px}
+  .vault .eyebrow{font-size:12px}
+  .saldo{font-size:clamp(34px,10vw,46px);margin:6px 0 2px}
+  .vault .sub{font-size:12.5px}
+  .dep{margin-top:14px;padding:12px;border-radius:16px}
+  .dep .lab{font-size:12px}
+  .dep .num{font-size:clamp(22px,6.6vw,28px)}
+  .dep .meta{font-size:12px}.dep .meta b{font-size:16px}
+  .prog{height:8px;margin-top:10px}
+  .people{gap:8px;margin-top:10px}
+  .pp{padding:8px 10px;border-radius:12px;gap:8px}
+  .pp b{font-size:14px}.pp small{font-size:11px}
+  .av{width:28px;height:28px;font-size:12px}
+  .vacts{margin-top:12px;gap:8px}
+  .vacts button{min-height:44px;font-size:14px;border-radius:14px}
+  .kpis{gap:8px;margin-bottom:14px}
+  .kpi{padding:10px 12px}
+  .kpi span{font-size:12px}.kpi b{font-size:18px}
+  .spend{gap:10px;margin-bottom:14px}
+  .spend .big{font-size:clamp(22px,6.6vw,28px)}
+  .legend{font-size:13px}
+  .grid,.side{gap:12px}
+  section{margin-bottom:12px}
+  .bars{gap:10px}.bar .l{font-size:14px}
+  .it{padding:8px 0;gap:2px 10px}
+  .ic{width:36px;height:36px;border-radius:11px}.ic svg{width:18px;height:18px}
+  .it .t2{font-size:12px}
+  .it .acts button{width:36px}
+  .day{padding:12px 0 2px;font-size:11px}
+  .fijos{margin-bottom:12px}
+  .fijos .fh{margin-bottom:8px}
+  .fsum{font-size:13px}.fsum b{font-size:15px}
+  .fx{padding:9px 0;gap:10px}
+  .cal{width:44px;min-width:44px;height:48px;min-height:48px;border-radius:12px}
+  .cal b{font-size:17px}.cal small{font-size:10px}
+  .ftx .t1{font-size:15px}.fdate{font-size:12px}
+  button.sm{min-height:40px;padding:0 12px;font-size:13px}
+  .chips{gap:6px}.chips span,.chips .qa{min-height:40px;padding:0 12px;font-size:13px}
+  .seg span{min-height:40px;font-size:14px}
+  nav.bottom{inset:auto 10px calc(8px + env(safe-area-inset-bottom)) 10px;border-radius:20px;padding:3px}
+  nav.bottom a{min-height:48px;font-size:10.5px;border-radius:16px}
+  nav.bottom a svg.i{width:20px;height:20px}
+  .fab{height:50px;padding:0 18px 0 14px;border-radius:16px;font-size:15px;bottom:calc(80px + env(safe-area-inset-bottom))}
+  #toast{bottom:calc(140px + env(safe-area-inset-bottom));font-size:14px}
+  .sheet{gap:12px;padding:16px}
+  .sheet .hd h2{font-size:17px}
+  .amount em{font-size:18px;left:14px}
+  .amount input{font-size:26px;min-height:56px;padding-left:46px}
+  .foot .pri{min-height:46px}
+}
 </style>
 </head>
 <body>
@@ -655,7 +724,7 @@ function abrirFechaMes(id){
     const o={...(f.fechas||{})};if(v===venceNormal(f))delete o[ym];else o[ym]=v;
     guardarFechas(o,'Nueva fecha: '+fechaCorta(v));
   };
-  $('dlg').showModal();
+  abrirModal();
 }
 function abrirFijo(f,pre){
   const ed=!!f;f=f||{amb:pre.amb==='todos'?'casa':pre.amb,nombre:pre.nombre||'',cat:pre.cat||'',monto:'',dia:pre.dia||+hoy().slice(8)};
@@ -691,7 +760,7 @@ function abrirFijo(f,pre){
       desde:f.desde||(ym<hoy().slice(0,7)?ym:hoy().slice(0,7)),creado:f.creado||Date.now()};
     $('dlg').close();await guardarFijo(n);aviso(ed?'Pago fijo guardado':'Pago fijo agregado: '+nombre);
   };
-  $('dlg').showModal();setTimeout(()=>{if(!ed)(f.nombre?$('monto'):s.nombre).focus()},50);
+  abrirModal();if(!tactil)setTimeout(()=>{if(!ed)(f.nombre?$('monto'):s.nombre).focus()},50);
 }
 
 /* ===== Vistas ===== */
@@ -840,6 +909,11 @@ function soft(){const a=document.activeElement;if((a&&a.closest&&a.closest('#cfg
 document.addEventListener('focusout',()=>setTimeout(()=>{if(pend&&!$('dlg').open&&!document.activeElement?.closest?.('#cfgForm')){pend=false;render()}},0));
 
 /* ===== Formulario de agregar / editar ===== */
+const tactil=matchMedia('(pointer: coarse)').matches;
+function abrirModal(){document.documentElement.classList.add('modal');$('dlg').showModal()}
+$('dlg').addEventListener('close',()=>document.documentElement.classList.remove('modal'));
+// tocar fuera de la tarjeta la cierra
+$('dlg').addEventListener('click',e=>{if(e.target===$('dlg'))$('dlg').close()});
 function abrir(m,ambIni,tipoIni,pre){
   const ed=!!m,titulo=pre?.titulo;if(pre)delete pre.titulo;
   m=m||{amb:ambIni||(['diego','ali'].includes(vista())?vista():'casa'),tipo:tipoIni||'gasto',persona:quien,fecha:ym===hoy().slice(0,7)?hoy():ym+'-01',...(pre||{})};
@@ -880,7 +954,7 @@ function abrir(m,ambIni,tipoIni,pre){
     $('dlg').close();
     await guardar(n);aviso((ed?'Guardado: ':n.fijo?'Pagado: ':'Agregado: ')+fmt(monto));
   };
-  $('dlg').showModal();setTimeout(()=>{if(!ed)$('monto').focus()},50);
+  abrirModal();if(!tactil)setTimeout(()=>{if(!ed)$('monto').focus()},50);
 }
 $('dlg').addEventListener('close',()=>{if(pend){pend=false;render()}});
 $('dlg').addEventListener('click',e=>{if(e.target===$('dlg'))$('dlg').close()});
