@@ -84,6 +84,7 @@ button[disabled]{opacity:.45;cursor:not-allowed}
 input,select{min-height:48px;padding:10px 14px;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--card2);color:var(--ink);width:100%;transition:border-color .15s,box-shadow .15s}
 input:focus{border-color:var(--pri);box-shadow:0 0 0 4px color-mix(in srgb,var(--pri) 18%,transparent);outline:none}
 input[aria-invalid=true]{border-color:var(--bad)}
+label[hidden]{display:none}
 label,.lbl{display:grid;gap:6px;font-size:14px;color:var(--mut);font-weight:600}
 small{font-weight:500}
 .err{color:var(--bad);font-size:14px}
@@ -571,7 +572,7 @@ function vVault(){
 
 /* ===== Pagos fijos (alquiler, luz, agua, internet…) ===== */
 const ATAJOS={
-  casa:[['Alquiler','Alquiler y servicios'],['Luz','Alquiler y servicios'],['Agua','Alquiler y servicios'],['Internet','Alquiler y servicios'],['Mantenimiento','Alquiler y servicios'],['Comida','Comida y casa']],
+  casa:[['Alquiler','Alquiler y servicios',31],['Luz','Alquiler y servicios'],['Agua','Alquiler y servicios'],['Internet','Alquiler y servicios'],['Mantenimiento','Alquiler y servicios'],['Comida','Comida y casa']],
   per:[['Celular','Suscripciones y celular'],['Streaming','Suscripciones y celular'],['Gimnasio','Salud'],['Transporte','Transporte']]
 };
 const icFijo=f=>{const n=(f.nombre||'').toLowerCase();
@@ -589,7 +590,7 @@ function estadoFijo(f,pagos){
   const dias=Math.round((new Date(v)-new Date(t))/864e5);
   if(dias===0)return['due','Hoy'];
   if(dias<=3)return['due',`En ${dias} ${dias===1?'día':'días'}`];
-  return['','Pendiente'];
+  return['',`Faltan ${dias} días`];
 }
 /* amb: 'casa' | 'diego' | 'ali' | 'todos' · soloPend: solo lo que falta pagar (para Resumen) */
 function cardFijos(amb,soloPend){
@@ -599,7 +600,7 @@ function cardFijos(amb,soloPend){
     const at=esCasa?ATAJOS.casa:ATAJOS.per;
     return `<section class="card fijos"><div class="fh"><h2>${svg('repeat')}Pagos fijos</h2></div>
       <p class="lead" style="margin:0 0 12px">Agrega lo que se paga todos los meses y aquí verás qué falta pagar y cuándo vence.</p>
-      <div class="chips">${at.map(([n,c])=>`<button class="qa" data-fnew="${esc(n)}" data-fcat="${esc(c)}" data-famb="${amb}">${svg(icFijo({nombre:n,cat:c}))}${esc(n)}</button>`).join('')}
+      <div class="chips">${at.map(([n,c,d])=>`<button class="qa" data-fnew="${esc(n)}" data-fcat="${esc(c)}" data-famb="${amb}" ${d?`data-fdia="${d}"`:''}>${svg(icFijo({nombre:n,cat:c}))}${esc(n)}</button>`).join('')}
       <button class="qa" data-fnew="" data-famb="${amb}">${svg('plus')}Otro</button></div></section>`;
   }
   const rows=fs.map(f=>{const p=pagoDe(f);return{f,p,st:estadoFijo(f,p),pagado:suma(p)}})
@@ -617,7 +618,7 @@ function cardFijos(amb,soloPend){
     ${esCasa&&meta&&!soloPend?`<p class="lead" style="margin:8px 0 0;font-size:13px">Los pagos fijos son el ${Math.round(tot/meta*100)}% del presupuesto de la casa.</p>`:''}
     <ul class="list">${show.map(({f,p,st,pagado})=>`<li class="fx ${p.length?'done':''}">
       <button class="fbtn" data-fedit="${esc(f.id)}" aria-label="Editar ${esc(f.nombre)}">${(()=>{const d=p.length?p[0].fecha:vence(f);return `<span class="cal ${st[0]}" aria-hidden="true"><b>${+d.slice(8)}</b><small>${mesCorto(d)}</small></span>`})()}
-        <span class="ftx"><span class="t1">${esc(f.nombre)}</span><span class="fdate">${p.length?'Pagado el ':'Pago el '}${fechaCorta(p.length?p[0].fecha:vence(f))}</span><span class="t2"><span class="tag ${st[0]}">${st[1]}</span>${amb==='todos'?`<span class="who"><i style="background:${f.amb==='casa'?'var(--pri)':P[f.amb]?.c}"></i>${f.amb==='casa'?'Casa':P[f.amb]?.n}</span>`:''}</span></span></button>
+        <span class="ftx"><span class="t1">${esc(f.nombre)}</span><span class="fdate">${p.length?'Pagado el '+fechaCorta(p[0].fecha):'Pagar hasta el '+fechaCorta(vence(f))}</span>${+f.dia>=31?'<span class="fdate">Fin de mes</span>':''}<span class="t2"><span class="tag ${st[0]}">${st[1]}</span>${amb==='todos'?`<span class="who"><i style="background:${f.amb==='casa'?'var(--pri)':P[f.amb]?.c}"></i>${f.amb==='casa'?'Casa':P[f.amb]?.n}</span>`:''}</span></span></button>
       <span class="fr"><span class="amt">${fmt(p.length?pagado:f.monto)}</span>
       ${p.length?`<span class="paid" role="img" aria-label="Pagado">${svg('check')}Pagado</span>`:`<button class="pri sm" data-pay="${esc(f.id)}" aria-label="Pagar ${esc(f.nombre)}">Pagar</button>`}</span>
     </li>`).join('')}</ul></section>`;
@@ -628,19 +629,25 @@ function pagarFijo(id){
   abrir(null,f.amb,'gasto',{fijo:f.id,cat:f.cat,monto:f.monto,desc:f.nombre,fecha,titulo:'Pagar '+f.nombre});
 }
 function abrirFijo(f,pre){
-  const ed=!!f;f=f||{amb:pre.amb==='todos'?'casa':pre.amb,nombre:pre.nombre||'',cat:pre.cat||'',monto:'',dia:+hoy().slice(8)};
+  const ed=!!f;f=f||{amb:pre.amb==='todos'?'casa':pre.amb,nombre:pre.nombre||'',cat:pre.cat||'',monto:'',dia:pre.dia||+hoy().slice(8)};
   const s=$('sheet');
   s.innerHTML=`<div class="hd"><h2 id="dlgT" style="margin:0">${ed?'Editar pago fijo':'Nuevo pago fijo'}</h2><button type="button" class="ghost icon" id="cerrar" aria-label="Cerrar">${svg('x')}</button></div>
   <label>Nombre<input name="nombre" maxlength="40" required placeholder="Ej. Luz, Internet, Alquiler" value="${esc(f.nombre)}" aria-describedby="nomErr"><span class="err" id="nomErr" role="alert"></span></label>
   <label>Monto de cada mes<div class="amount"><em>S/</em><input name="monto" id="monto" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" value="${f.monto||''}" aria-describedby="montoErr"></div><small>Si cambia cada mes (como la luz), pon un aproximado. Al pagar lo ajustas.</small><span class="err" id="montoErr" role="alert"></span></label>
   <div class="lbl">¿De quién es?<div class="seg" role="radiogroup">${[['casa','Casa'],['diego','Diego'],['ali','Ali']].map(([k,l])=>`<label><input type="radio" name="amb" value="${k}" ${f.amb===k?'checked':''}><span>${l}</span></label>`).join('')}</div></div>
   <div id="dyn"></div>
-  <label>Día de pago de cada mes<input name="dia" type="number" inputmode="numeric" min="1" max="31" step="1" required value="${+f.dia||1}"><small>Del 1 al 31. En meses más cortos se toma el último día.</small></label>
+  <div class="lbl">Fecha límite de pago<div class="seg" role="radiogroup">${[['dia','Un día del mes'],['fin','Fin de mes']].map(([k,l])=>`<label><input type="radio" name="cuando" value="${k}" ${(+f.dia>=31?'fin':'dia')===k?'checked':''}><span>${l}</span></label>`).join('')}</div></div>
+  <label id="diaWrap" ${+f.dia>=31?'hidden':''}>Día límite (1 al 30)<input name="dia" type="number" inputmode="numeric" min="1" max="30" step="1" value="${+f.dia>=31?'':+f.dia||1}" aria-describedby="diaErr"><span class="err" id="diaErr" role="alert"></span></label>
+  <p class="lead" id="diaPrev" style="margin:-6px 0 0;font-size:14px"></p>
   <div class="foot">${ed?`<button type="button" class="ghost danger" id="fBorrar">${svg('trash')}Borrar</button>`:''}<button type="button" id="cancelar">Cancelar</button><button class="pri" type="submit" id="okBtn">${ed?'Guardar':'Agregar pago fijo'}</button></div>`;
   const dyn=()=>{const amb=s.amb.value,cats=amb==='casa'?CAT_CASA:CAT_PER,sel=cats.some(c=>c[0]===f.cat)?f.cat:cats[0][0];
     $('dyn').innerHTML=`<div class="lbl">Categoría<div class="chips" role="radiogroup">${cats.map(([c,i])=>`<label><input type="radio" name="cat" value="${esc(c)}" ${c===sel?'checked':''}><span>${svg(i)}${esc(c)}</span></label>`).join('')}</div></div>`};
   dyn();
-  s.onchange=e=>{if(e.target.name==='amb'){f.cat='';dyn()}};
+  const diaSel=()=>s.cuando.value==='fin'?31:Math.min(Math.max(parseInt(s.dia.value)||0,0),30);
+  const prev=()=>{const d=diaSel();$('diaWrap').hidden=s.cuando.value==='fin';$('diaPrev').textContent=d?'Este mes: pagar hasta el '+fechaCorta(vence({dia:d})):''};
+  prev();
+  s.oninput=e=>{if(e.target.name==='dia')prev()};
+  s.onchange=e=>{if(e.target.name==='amb'){f.cat='';dyn()}if(e.target.name==='cuando'){prev();if(s.cuando.value==='dia')s.dia.focus()}};
   $('cerrar').onclick=$('cancelar').onclick=()=>$('dlg').close();
   if(ed)$('fBorrar').onclick=async()=>{$('dlg').close();const v=await borrarFijo(f.id);if(v)aviso('Pago fijo borrado. Lo ya pagado se queda.',()=>guardarFijo(v))};
   s.onsubmit=async e=>{
@@ -648,8 +655,9 @@ function abrirFijo(f,pre){
     const nombre=s.nombre.value.trim(),monto=Math.round(parseFloat(s.monto.value)*100)/100;
     if(!nombre){s.nombre.setAttribute('aria-invalid','true');$('nomErr').textContent='Ponle un nombre.';s.nombre.focus();return}
     if(!(monto>0)){s.monto.setAttribute('aria-invalid','true');$('montoErr').textContent='Escribe un monto mayor a 0.';s.monto.focus();return}
+    if(!diaSel()){s.dia.setAttribute('aria-invalid','true');$('diaErr').textContent='Escribe un día del 1 al 30, o elige Fin de mes.';s.dia.focus();return}
     const n={...f,id:f.id||'f'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),nombre,monto,amb:s.amb.value,
-      cat:s.querySelector('input[name=cat]:checked')?.value||'Otros',dia:Math.min(Math.max(parseInt(s.dia.value)||1,1),31),
+      cat:s.querySelector('input[name=cat]:checked')?.value||'Otros',dia:diaSel(),
       desde:f.desde||(ym<hoy().slice(0,7)?ym:hoy().slice(0,7)),creado:f.creado||Date.now()};
     $('dlg').close();await guardarFijo(n);aviso(ed?'Pago fijo guardado':'Pago fijo agregado: '+nombre);
   };
@@ -794,7 +802,7 @@ $('main').addEventListener('click',async e=>{
   else if(b.dataset.add)abrir(null,b.dataset.add,b.dataset.tipo);
   else if(b.dataset.pay)pagarFijo(b.dataset.pay);
   else if(b.dataset.fedit){const f=fijos.get(b.dataset.fedit);if(f)abrirFijo({...f})}
-  else if('fnew' in b.dataset)abrirFijo(null,{amb:b.dataset.famb||'casa',nombre:b.dataset.fnew,cat:b.dataset.fcat});
+  else if('fnew' in b.dataset)abrirFijo(null,{amb:b.dataset.famb||'casa',nombre:b.dataset.fnew,cat:b.dataset.fcat,dia:+b.dataset.fdia||0});
   else if(b.id==='salir')store.logout();
 });
 $('main').addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;render()}});
