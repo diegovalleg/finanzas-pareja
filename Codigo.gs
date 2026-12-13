@@ -210,8 +210,21 @@ function desactivarAvisos() {
   Logger.log('Avisos desactivados.');
 }
 
-// Manda ahora un correo de prueba con los próximos pagos pendientes, sin esperar al día.
+// Manda ahora un aviso de prueba con los próximos pagos pendientes, sin esperar al día.
 function probarAviso() { avisarPagos(true); }
+
+// Prueba solo la notificación (no depende de los pagos). Mira el resultado en "Registro de ejecución".
+function probarNotificacion() {
+  Object.keys(NTFY).forEach(k => {
+    const tema = NTFY[k];
+    if (!tema || tema.indexOf('TEMA_DE_') === 0) { Logger.log(k + ': falta poner su tema en NTFY (línea 15).'); return; }
+    const r = UrlFetchApp.fetch('https://ntfy.sh', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      payload: JSON.stringify({ topic: tema, title: 'Prueba de Finanzas en pareja', message: 'Si ves esto, las notificaciones funcionan.', click: APP_URL, tags: ['white_check_mark'] })
+    });
+    Logger.log(k + ' (' + tema + '): ntfy respondió ' + r.getResponseCode() + (r.getResponseCode() === 200 ? ' — enviada.' : ' — ' + r.getContentText()));
+  });
+}
 
 function avisarPagos(prueba) {
   const tz = Session.getScriptTimeZone();
@@ -234,7 +247,8 @@ function avisarPagos(prueba) {
   const aAvisar = prueba
     ? pendientes.filter(x => x.fecha >= hoy).sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 5)
     : pendientes.filter(x => objetivos.indexOf(x.fecha) >= 0);
-  if (!aAvisar.length) { if (prueba) Logger.log('No hay pagos pendientes próximos.'); return; }
+  Logger.log('Hoy: ' + hoy + ' · pagos fijos en la hoja: ' + leerFijos_().length + ' · pendientes: ' + pendientes.length + ' · a avisar: ' + aAvisar.length);
+  if (!aAvisar.length) { Logger.log(prueba ? 'No hay pagos pendientes próximos: crea un pago fijo en la app (y ábrela para que se suba a la hoja).' : 'Hoy no vence ningún pago pendiente.'); return; }
 
   // Agrupar por persona: casa -> los dos; personal -> solo el dueño.
   const porPersona = { diego: [], ali: [] };
@@ -278,7 +292,7 @@ function avisarPagos(prueba) {
 // Notificación al iPhone/Android por ntfy.sh
 function notificar_(k, lista, hoy, prueba) {
   const tema = NTFY[k];
-  if (!tema || tema.indexOf('TEMA_DE_') === 0) return;
+  if (!tema || tema.indexOf('TEMA_DE_') === 0) { Logger.log(k + ': sin tema de ntfy, no se notifica.'); return; }
   const total = lista.reduce((s, x) => s + (Number(x.f.monto) || 0), 0);
   const todosHoy = lista.every(x => x.fecha === hoy);
   const titulo = prueba ? 'Prueba: próximos pagos'
@@ -292,7 +306,7 @@ function notificar_(k, lista, hoy, prueba) {
     payload: JSON.stringify({ topic: tema, title: titulo, message: cuerpo, click: APP_URL,
                               tags: ['moneybag'], priority: todosHoy && !prueba ? 4 : 3 })
   });
-  if (r.getResponseCode() >= 300) Logger.log('ntfy respondió ' + r.getResponseCode() + ': ' + r.getContentText());
+  Logger.log(k + ': notificación ' + (r.getResponseCode() === 200 ? 'enviada' : 'falló (' + r.getResponseCode() + '): ' + r.getContentText()));
 }
 
 function pad_(n) { return String(n).padStart(2, '0'); }
