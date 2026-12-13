@@ -248,7 +248,7 @@ dialog[open]{animation:up .28s var(--ease)}
 .fsum{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--mut);margin-bottom:8px}
 .fsum b{color:var(--ink);font-size:16px}
 .fijos .list{margin-top:10px}
-.fx{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
+.fx{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
 .fr{display:grid;justify-items:end;gap:6px}
 .fx:last-child{border-bottom:0}
 .fbtn{all:unset;display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer;border-radius:12px;min-width:0}
@@ -257,7 +257,11 @@ dialog[open]{animation:up .28s var(--ease)}
 .ftx .t1{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ftx .t2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
 .fx .amt{font-weight:800;white-space:nowrap}
-.cal{width:48px;height:52px;border-radius:14px;display:grid;place-content:center;text-align:center;line-height:1.05;background:var(--card2);border:1px solid var(--rule);flex:none}
+.cal{position:relative;width:50px;min-width:50px;height:54px;min-height:54px;padding:0;border-radius:14px;display:grid;place-content:center;gap:0;text-align:center;line-height:1.05;background:var(--card2);border:1px solid var(--rule);color:var(--ink);flex:none}
+button.cal{cursor:pointer}
+.cal .pen{position:absolute;right:-6px;bottom:-6px;width:22px;height:22px;border-radius:50%;background:var(--card);border:1px solid var(--rule);display:grid;place-items:center;color:var(--mut);box-shadow:var(--sh1)}
+.cal .pen svg{width:12px;height:12px}
+.fdate.chg{color:var(--warn)}
 .cal b{font-size:20px;font-weight:800;letter-spacing:-.02em}
 .cal small{font-size:11px;font-weight:700;text-transform:uppercase;color:var(--mut);letter-spacing:.04em}
 .cal.ok{background:color-mix(in srgb,var(--ok) 12%,transparent);border-color:transparent;color:var(--ok)}
@@ -266,7 +270,7 @@ dialog[open]{animation:up .28s var(--ease)}
 .cal.ok small,.cal.bad small,.cal.due small{color:inherit}
 .ftx .t1{font-size:16px}
 .ftx .fic{width:16px;height:16px;color:var(--mut)}
-.fdate{font-size:13px;color:var(--mut);font-weight:600;white-space:nowrap}
+.fdate{font-size:13px;color:var(--mut);font-weight:600}
 .fx.done .amt{color:var(--mut)}
 .fx .tag{padding:2px 8px}
 .tag{color:var(--mut);background:var(--card2)}
@@ -578,7 +582,8 @@ const ATAJOS={
 const icFijo=f=>{const n=(f.nombre||'').toLowerCase();
   return /luz|electr/.test(n)?'zap':/agua/.test(n)?'drop':/internet|wifi|cable|fibra/.test(n)?'wifi':/alquiler|renta|depa/.test(n)?'casa':/manten/.test(n)?'tool':/comida|mercado|super/.test(n)?'cart':/celular|plan|movil/.test(n)?'phone':CAT_IC[f.cat]||'repeat'};
 const ultimoDia=s=>{const[y,m]=s.split('-').map(Number);return new Date(y,m,0).getDate()};
-const vence=f=>ym+'-'+pad(Math.min(+f.dia||1,ultimoDia(ym)));
+const venceNormal=(f,mes=ym)=>mes+'-'+pad(Math.min(+f.dia||1,ultimoDia(mes)));
+const vence=f=>f.fechas?.[ym]||venceNormal(f);
 const fechaCorta=d=>{const[y,m,x]=d.split('-').map(Number);return new Date(y,m-1,x).toLocaleDateString('es-PE',{weekday:'short',day:'numeric',month:'short'}).replace(/\./g,'').replace(',','')};
 const mesCorto=d=>{const[y,m]=d.split('-').map(Number);return new Date(y,m-1,1).toLocaleDateString('es-PE',{month:'short'}).replace('.','')};
 const fijosDe=amb=>[...fijos.values()].filter(f=>(amb==='todos'||f.amb===amb)&&(f.desde||'')<=ym);
@@ -604,7 +609,7 @@ function cardFijos(amb,soloPend){
       <button class="qa" data-fnew="" data-famb="${amb}">${svg('plus')}Otro</button></div></section>`;
   }
   const rows=fs.map(f=>{const p=pagoDe(f);return{f,p,st:estadoFijo(f,p),pagado:suma(p)}})
-    .sort((a,b)=>(!!a.p.length-!!b.p.length)||(+a.f.dia-+b.f.dia)||a.f.nombre.localeCompare(b.f.nombre));
+    .sort((a,b)=>(!!a.p.length-!!b.p.length)||vence(a.f).localeCompare(vence(b.f))||a.f.nombre.localeCompare(b.f.nombre));
   const tot=rows.reduce((s,r)=>s+(r.p.length?r.pagado:+r.f.monto||0),0),pag=rows.reduce((s,r)=>s+r.pagado,0);
   const nPag=rows.filter(r=>r.p.length).length,falta=rows.filter(r=>!r.p.length);
   const show=soloPend?falta:rows;
@@ -617,8 +622,10 @@ function cardFijos(amb,soloPend){
     <div class="track" role="progressbar" aria-label="Pagos fijos pagados" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${tot?Math.round(pag/tot*100):0}"><i style="width:${tot?Math.min(pag/tot,1)*100:0}%;background:var(--ok)"></i></div>
     ${esCasa&&meta&&!soloPend?`<p class="lead" style="margin:8px 0 0;font-size:13px">Los pagos fijos son el ${Math.round(tot/meta*100)}% del presupuesto de la casa.</p>`:''}
     <ul class="list">${show.map(({f,p,st,pagado})=>`<li class="fx ${p.length?'done':''}">
-      <button class="fbtn" data-fedit="${esc(f.id)}" aria-label="Editar ${esc(f.nombre)}">${(()=>{const d=p.length?p[0].fecha:vence(f);return `<span class="cal ${st[0]}" aria-hidden="true"><b>${+d.slice(8)}</b><small>${mesCorto(d)}</small></span>`})()}
-        <span class="ftx"><span class="t1">${esc(f.nombre)}</span><span class="fdate">${p.length?'Pagado el '+fechaCorta(p[0].fecha):'Pagar hasta el '+fechaCorta(vence(f))}</span>${+f.dia>=31?'<span class="fdate">Fin de mes</span>':''}<span class="t2"><span class="tag ${st[0]}">${st[1]}</span>${amb==='todos'?`<span class="who"><i style="background:${f.amb==='casa'?'var(--pri)':P[f.amb]?.c}"></i>${f.amb==='casa'?'Casa':P[f.amb]?.n}</span>`:''}</span></span></button>
+      ${(()=>{const d=p.length?p[0].fecha:vence(f),inner=`<b>${+d.slice(8)}</b><small>${mesCorto(d)}</small>`;
+        return p.length?`<span class="cal ${st[0]}" aria-hidden="true">${inner}</span>`:`<button class="cal ${st[0]}" data-fdate="${esc(f.id)}" aria-label="Cambiar la fecha de ${esc(f.nombre)} solo este mes. Ahora: ${fechaCorta(d)}">${inner}<i class="pen">${svg('edit')}</i></button>`})()}
+      <button class="fbtn" data-fedit="${esc(f.id)}" aria-label="Editar ${esc(f.nombre)}">
+        <span class="ftx"><span class="t1">${esc(f.nombre)}</span><span class="fdate">${p.length?'Pagado el '+fechaCorta(p[0].fecha):'Pagar hasta el '+fechaCorta(vence(f))}</span>${p.length?'':f.fechas?.[ym]?'<span class="fdate chg">Cambiada solo este mes</span>':+f.dia>=31?'<span class="fdate">Fin de mes</span>':''}<span class="t2"><span class="tag ${st[0]}">${st[1]}</span>${amb==='todos'?`<span class="who"><i style="background:${f.amb==='casa'?'var(--pri)':P[f.amb]?.c}"></i>${f.amb==='casa'?'Casa':P[f.amb]?.n}</span>`:''}</span></span></button>
       <span class="fr"><span class="amt">${fmt(p.length?pagado:f.monto)}</span>
       ${p.length?`<span class="paid" role="img" aria-label="Pagado">${svg('check')}Pagado</span>`:`<button class="pri sm" data-pay="${esc(f.id)}" aria-label="Pagar ${esc(f.nombre)}">Pagar</button>`}</span>
     </li>`).join('')}</ul></section>`;
@@ -628,6 +635,25 @@ function pagarFijo(id){
   const t=hoy(),fecha=ym===t.slice(0,7)?t:vence(f);
   abrir(null,f.amb,'gasto',{fijo:f.id,cat:f.cat,monto:f.monto,desc:f.nombre,fecha,titulo:'Pagar '+f.nombre});
 }
+function abrirFechaMes(id){
+  const f=fijos.get(id);if(!f)return;
+  const s=$('sheet'),mes=mesNombre(ym).split(' ')[0].toLowerCase(),cambiada=!!f.fechas?.[ym];
+  s.innerHTML=`<div class="hd"><h2 id="dlgT" style="margin:0">Fecha de ${esc(f.nombre)} en ${esc(mes)}</h2><button type="button" class="ghost icon" id="cerrar" aria-label="Cerrar">${svg('x')}</button></div>
+  <p class="lead" style="margin:0">Normalmente se paga hasta el <b>${fechaCorta(venceNormal(f))}</b>. Si este mes cambia, ponla aquí. Los otros meses no se tocan.</p>
+  <label>Fecha límite de este mes<input name="fm" type="date" required value="${vence(f)}" aria-describedby="fmErr"><span class="err" id="fmErr" role="alert"></span></label>
+  <div class="foot">${cambiada?`<button type="button" class="ghost" id="fNormal">Volver a la normal</button>`:''}<button type="button" id="cancelar">Cancelar</button><button class="pri" type="submit" id="okBtn">Guardar fecha</button></div>`;
+  s.onchange=s.oninput=null;
+  $('cerrar').onclick=$('cancelar').onclick=()=>$('dlg').close();
+  const guardarFechas=async(fechas,txt)=>{$('dlg').close();await guardarFijo({...f,fechas});aviso(txt)};
+  if(cambiada)$('fNormal').onclick=()=>{const o={...f.fechas};delete o[ym];guardarFechas(o,'Fecha normal: '+fechaCorta(venceNormal(f)))};
+  s.onsubmit=e=>{
+    e.preventDefault();const v=s.fm.value;
+    if(!v){$('fmErr').textContent='Elige una fecha.';s.fm.focus();return}
+    const o={...(f.fechas||{})};if(v===venceNormal(f))delete o[ym];else o[ym]=v;
+    guardarFechas(o,'Nueva fecha: '+fechaCorta(v));
+  };
+  $('dlg').showModal();
+}
 function abrirFijo(f,pre){
   const ed=!!f;f=f||{amb:pre.amb==='todos'?'casa':pre.amb,nombre:pre.nombre||'',cat:pre.cat||'',monto:'',dia:pre.dia||+hoy().slice(8)};
   const s=$('sheet');
@@ -636,18 +662,19 @@ function abrirFijo(f,pre){
   <label>Monto de cada mes<div class="amount"><em>S/</em><input name="monto" id="monto" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" value="${f.monto||''}" aria-describedby="montoErr"></div><small>Si cambia cada mes (como la luz), pon un aproximado. Al pagar lo ajustas.</small><span class="err" id="montoErr" role="alert"></span></label>
   <div class="lbl">¿De quién es?<div class="seg" role="radiogroup">${[['casa','Casa'],['diego','Diego'],['ali','Ali']].map(([k,l])=>`<label><input type="radio" name="amb" value="${k}" ${f.amb===k?'checked':''}><span>${l}</span></label>`).join('')}</div></div>
   <div id="dyn"></div>
-  <div class="lbl">Fecha límite de pago<div class="seg" role="radiogroup">${[['dia','Un día del mes'],['fin','Fin de mes']].map(([k,l])=>`<label><input type="radio" name="cuando" value="${k}" ${(+f.dia>=31?'fin':'dia')===k?'checked':''}><span>${l}</span></label>`).join('')}</div></div>
-  <label id="diaWrap" ${+f.dia>=31?'hidden':''}>Día límite (1 al 30)<input name="dia" type="number" inputmode="numeric" min="1" max="30" step="1" value="${+f.dia>=31?'':+f.dia||1}" aria-describedby="diaErr"><span class="err" id="diaErr" role="alert"></span></label>
+  <div class="lbl">Se paga cada mes<div class="seg" role="radiogroup">${[['dia','El mismo día'],['fin','A fin de mes']].map(([k,l])=>`<label><input type="radio" name="cuando" value="${k}" ${(+f.dia>=31?'fin':'dia')===k?'checked':''}><span>${l}</span></label>`).join('')}</div></div>
+  <label id="diaWrap" ${+f.dia>=31?'hidden':''}>Fecha límite de pago<input name="fecha" type="date" value="${venceNormal({dia:+f.dia>=31?1:+f.dia||1})}" aria-describedby="diaErr"><span class="err" id="diaErr" role="alert"></span></label>
   <p class="lead" id="diaPrev" style="margin:-6px 0 0;font-size:14px"></p>
   <div class="foot">${ed?`<button type="button" class="ghost danger" id="fBorrar">${svg('trash')}Borrar</button>`:''}<button type="button" id="cancelar">Cancelar</button><button class="pri" type="submit" id="okBtn">${ed?'Guardar':'Agregar pago fijo'}</button></div>`;
   const dyn=()=>{const amb=s.amb.value,cats=amb==='casa'?CAT_CASA:CAT_PER,sel=cats.some(c=>c[0]===f.cat)?f.cat:cats[0][0];
     $('dyn').innerHTML=`<div class="lbl">Categoría<div class="chips" role="radiogroup">${cats.map(([c,i])=>`<label><input type="radio" name="cat" value="${esc(c)}" ${c===sel?'checked':''}><span>${svg(i)}${esc(c)}</span></label>`).join('')}</div></div>`};
   dyn();
-  const diaSel=()=>s.cuando.value==='fin'?31:Math.min(Math.max(parseInt(s.dia.value)||0,0),30);
-  const prev=()=>{const d=diaSel();$('diaWrap').hidden=s.cuando.value==='fin';$('diaPrev').textContent=d?'Este mes: pagar hasta el '+fechaCorta(vence({dia:d})):''};
+  const diaSel=()=>s.cuando.value==='fin'?31:(+(s.fecha.value||'').slice(8)||0);
+  const prev=()=>{const d=diaSel(),fin=s.cuando.value==='fin';$('diaWrap').hidden=fin;
+    $('diaPrev').textContent=!d?'':fin?'Se repite el último día de cada mes. Este mes: '+fechaCorta(venceNormal({dia:31})):`Se repite el día ${d} de cada mes${d>28?' (o el último día si el mes es más corto)':''}.`};
   prev();
-  s.oninput=e=>{if(e.target.name==='dia')prev()};
-  s.onchange=e=>{if(e.target.name==='amb'){f.cat='';dyn()}if(e.target.name==='cuando'){prev();if(s.cuando.value==='dia')s.dia.focus()}};
+  s.oninput=e=>{if(e.target.name==='fecha')prev()};
+  s.onchange=e=>{if(e.target.name==='amb'){f.cat='';dyn()}if(e.target.name==='cuando'){prev();if(s.cuando.value==='dia')s.fecha.focus()}if(e.target.name==='fecha')prev()};
   $('cerrar').onclick=$('cancelar').onclick=()=>$('dlg').close();
   if(ed)$('fBorrar').onclick=async()=>{$('dlg').close();const v=await borrarFijo(f.id);if(v)aviso('Pago fijo borrado. Lo ya pagado se queda.',()=>guardarFijo(v))};
   s.onsubmit=async e=>{
@@ -655,7 +682,7 @@ function abrirFijo(f,pre){
     const nombre=s.nombre.value.trim(),monto=Math.round(parseFloat(s.monto.value)*100)/100;
     if(!nombre){s.nombre.setAttribute('aria-invalid','true');$('nomErr').textContent='Ponle un nombre.';s.nombre.focus();return}
     if(!(monto>0)){s.monto.setAttribute('aria-invalid','true');$('montoErr').textContent='Escribe un monto mayor a 0.';s.monto.focus();return}
-    if(!diaSel()){s.dia.setAttribute('aria-invalid','true');$('diaErr').textContent='Escribe un día del 1 al 30, o elige Fin de mes.';s.dia.focus();return}
+    if(!diaSel()){s.fecha.setAttribute('aria-invalid','true');$('diaErr').textContent='Elige la fecha en el calendario, o marca A fin de mes.';s.fecha.focus();return}
     const n={...f,id:f.id||'f'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),nombre,monto,amb:s.amb.value,
       cat:s.querySelector('input[name=cat]:checked')?.value||'Otros',dia:diaSel(),
       desde:f.desde||(ym<hoy().slice(0,7)?ym:hoy().slice(0,7)),creado:f.creado||Date.now()};
@@ -767,6 +794,7 @@ function abrir(m,ambIni,tipoIni,pre){
     if(!ed){const ap=tipo==='aporte';$('okBtn').textContent=ap?'Depositar':titulo?'Registrar pago':'Agregar';$('dlgT').textContent=ap?'Depositar en la cuenta':titulo||'Agregar'}
   };
   dyn();
+  f.oninput=null;
   f.onchange=e=>{if(e.target.name==='amb'||e.target.name==='tipo'){if(e.target.name==='amb')m.cat=null;dyn()}};
   $('cerrar').onclick=$('cancelar').onclick=()=>$('dlg').close();
   f.onsubmit=async e=>{
@@ -801,6 +829,7 @@ $('main').addEventListener('click',async e=>{
   else if(b.dataset.ed){const m=movs.get(b.dataset.ed);if(m)abrir({...m})}
   else if(b.dataset.add)abrir(null,b.dataset.add,b.dataset.tipo);
   else if(b.dataset.pay)pagarFijo(b.dataset.pay);
+  else if(b.dataset.fdate)abrirFechaMes(b.dataset.fdate);
   else if(b.dataset.fedit){const f=fijos.get(b.dataset.fedit);if(f)abrirFijo({...f})}
   else if('fnew' in b.dataset)abrirFijo(null,{amb:b.dataset.famb||'casa',nombre:b.dataset.fnew,cat:b.dataset.fcat,dia:+b.dataset.fdia||0});
   else if(b.id==='salir')store.logout();

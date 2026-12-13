@@ -8,7 +8,7 @@
 const CLAVE = 'CAMBIA-ESTA-CLAVE';   // la misma que escribirán Diego y Ali en la app (larga, mejor)
 
 const COLS = ['id', 'fecha', 'ambiente', 'tipo', 'persona', 'categoria', 'monto', 'detalle', 'creado', 'pago_fijo'];
-const FCOLS = ['id', 'nombre', 'ambiente', 'categoria', 'monto', 'dia', 'desde', 'creado'];
+const FCOLS = ['id', 'nombre', 'ambiente', 'categoria', 'monto', 'dia', 'desde', 'creado', 'fechas_cambiadas'];
 const NOMBRES = { casa: 'Casa', diego: 'Diego', ali: 'Ali', gasto: 'Gasto', aporte: 'Aporte' };
 
 // Abrir la URL en el navegador solo confirma que el script funciona. No muestra datos.
@@ -62,7 +62,11 @@ const movsHoja_ = () => {
   if (h.getLastColumn() < COLS.length) h.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold');
   return h;
 };
-const fijosHoja_ = () => hoja_('Pagos fijos', FCOLS);
+const fijosHoja_ = () => {
+  const h = hoja_('Pagos fijos', FCOLS);
+  if (h.getLastColumn() < FCOLS.length) h.getRange(1, 1, 1, FCOLS.length).setValues([FCOLS]).setFontWeight('bold');
+  return h;
+};
 const cfgHoja_ = () => hoja_('Ajustes', ['clave', 'valor']);
 
 function texto_(v) {
@@ -146,7 +150,7 @@ function leerFijos_() {
     out.push({
       id: String(r[0]), nombre: texto_(r[1]), amb: texto_(r[2]).toLowerCase(), cat: texto_(r[3]),
       monto: Math.round(num_(r[4]) * 100) / 100, dia: Math.min(Math.max(Math.round(num_(r[5])) || 1, 1), 31),
-      desde: texto_(r[6]), creado: Number(r[7]) || 0
+      desde: texto_(r[6]), creado: Number(r[7]) || 0, fechas: json_(r[8])
     });
   }
   return out;
@@ -159,8 +163,15 @@ function guardarFijo_(f) {
   const rango = n ? h.getRange(n, 1, 1, FCOLS.length) : h.getRange(h.getLastRow() + 1, 1, 1, FCOLS.length);
   rango.offset(0, 0, 1, 1).setNumberFormat('@');
   rango.offset(0, 6, 1, 1).setNumberFormat('@'); // "desde" (AAAA-MM) como texto
+  rango.offset(0, 8, 1, 1).setNumberFormat('@'); // fechas cambiadas por mes, en texto
   rango.setValues([[String(f.id), f.nombre || '', NOMBRES[f.amb] || f.amb, f.cat || '', num_(f.monto),
-                    Number(f.dia) || 1, String(f.desde || ''), Number(f.creado) || Date.now()]]);
+                    Number(f.dia) || 1, String(f.desde || ''), Number(f.creado) || Date.now(),
+                    JSON.stringify(f.fechas || {})]]);
+}
+
+// Fechas cambiadas solo para un mes: {"2026-12": "2026-12-28"}
+function json_(v) {
+  try { const o = JSON.parse(texto_(v) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
 }
 
 function borrarFijo_(id) {

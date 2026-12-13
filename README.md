@@ -53,6 +53,7 @@ En `sw.js` sube el número de `VERSION` (por ejemplo `fp-v2` → `fp-v3`) para q
 ## Pagos fijos
 En **Casa** (y en la pestaña de cada uno) está la tarjeta **Pagos fijos**: alquiler, luz, agua, internet, mantenimiento, comida, o lo que quieran.
 - Cada uno tiene monto estimado y **fecha límite**: un día del mes (1 al 30) o **Fin de mes** (ej. el alquiler). La app muestra "Pagar hasta el …", cuántos días faltan, si está vencido o cuándo se pagó.
+- La fecha se elige en un **calendario**. Si un mes se paga en otra fecha, toca el recuadro de la fecha y cámbiala **solo para ese mes** (o vuelve a la normal).
 - **Pagar** abre el formulario ya lleno; si el monto cambió (la luz, por ejemplo) se ajusta ahí. Queda como gasto del mes.
 - En **Resumen** aparece solo lo que falta pagar del mes.
 - Se guardan en la pestaña **Pagos fijos** de la hoja.
