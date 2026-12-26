@@ -372,8 +372,8 @@ function vapidPrivada_() {
   const pr = PropertiesService.getScriptProperties();
   let h = pr.getProperty('vapid_d');
   if (!h) {
-    let d = 0n;
-    while (d <= 0n || d >= EC_.n) {
+    let d = B0_;
+    while (d <= B0_ || d >= EC_.n) {
       const semilla = [1, 2, 3, 4].map(() => Utilities.getUuid()).join('') + Date.now() + Math.random();
       d = bytesAInt_(sha256_(Utilities.newBlob(semilla).getBytes())) % EC_.n;
     }
@@ -395,16 +395,18 @@ function vapidPublica_() {
 }
 
 // --- Curva P-256 y firma ECDSA determinística (RFC 6979), con BigInt.
+// (Apps Script no acepta números escritos como 0n, por eso se usan estas constantes.)
+const B0_ = BigInt(0), B1_ = BigInt(1), B2_ = BigInt(2), B3_ = BigInt(3);
 const EC_ = {
   p: BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
   n: BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
   Gx: BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
   Gy: BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')
 };
-function modp_(a, m) { const r = a % m; return r < 0n ? r + m : r; }
+function modp_(a, m) { const r = a % m; return r < B0_ ? r + m : r; }
 function invp_(a, m) { // inverso con Euclides extendido
-  let t = 0n, nt = 1n, r = m, nr = modp_(a, m);
-  while (nr !== 0n) { const q = r / nr; [t, nt] = [nt, t - q * nt]; [r, nr] = [nr, r - q * nr]; }
+  let t = B0_, nt = B1_, r = m, nr = modp_(a, m);
+  while (nr !== B0_) { const q = r / nr; [t, nt] = [nt, t - q * nt]; [r, nr] = [nr, r - q * nr]; }
   return modp_(t, m);
 }
 function ecAdd_(P, Q) {
@@ -412,8 +414,8 @@ function ecAdd_(P, Q) {
   if (!P) return Q; if (!Q) return P;
   let l;
   if (P[0] === Q[0]) {
-    if (modp_(P[1] + Q[1], p) === 0n) return null;
-    l = modp_((3n * P[0] * P[0] - 3n) * invp_(2n * P[1], p), p);
+    if (modp_(P[1] + Q[1], p) === B0_) return null;
+    l = modp_((B3_ * P[0] * P[0] - B3_) * invp_(B2_ * P[1], p), p);
   } else {
     l = modp_((Q[1] - P[1]) * invp_(Q[0] - P[0], p), p);
   }
@@ -422,7 +424,7 @@ function ecAdd_(P, Q) {
 }
 function ecMul_(k, P) {
   let R = null, A = P;
-  while (k > 0n) { if (k & 1n) R = ecAdd_(R, A); A = ecAdd_(A, A); k >>= 1n; }
+  while (k > B0_) { if (k & B1_) R = ecAdd_(R, A); A = ecAdd_(A, A); k >>= B1_; }
   return R;
 }
 function firmarES256_(msg, d) {
@@ -434,10 +436,10 @@ function firmarES256_(msg, d) {
   while (true) {
     V = hmac_(K, V);
     const k = bytesAInt_(V);
-    if (k > 0n && k < n) {
+    if (k > B0_ && k < n) {
       const r = modp_(ecMul_(k, [EC_.Gx, EC_.Gy])[0], n);
       const s = modp_(invp_(k, n) * (z + r * d), n);
-      if (r !== 0n && s !== 0n) return intABytes_(r, 32).concat(intABytes_(s, 32));
+      if (r !== B0_ && s !== B0_) return intABytes_(r, 32).concat(intABytes_(s, 32));
     }
     K = hmac_(K, V.concat([0])); V = hmac_(K, V);
   }
