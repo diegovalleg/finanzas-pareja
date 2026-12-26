@@ -64,7 +64,7 @@ Las manda la misma app (Web Push), sin otras apps.
 1. En el iPhone, abre la app desde el ícono de tu inicio (Safari › Compartir › Agregar a inicio). Requiere iOS 16.4 o más nuevo.
 2. En la app: **Ajustes › Avisos de pagos › Activar notificaciones** y acepta. Cada uno en su celular.
 3. Toca **Enviar prueba** para comprobarlo.
-4. En Apps Script ejecuta **activarAvisos** una vez: desde ahí, todos los días a las 8 a. m. avisa los pagos que vencen (casa a los dos, personales al dueño).
+4. En Apps Script ejecuta **activarAvisos** una vez: desde ahí, todos los días a las 8 a. m. avisa los pagos que vencen en los próximos 3 días y los que vencen hoy (casa a los dos, personales al dueño).
 
 El script crea solo sus claves de seguridad (VAPID) y las guarda en las propiedades del proyecto.
 

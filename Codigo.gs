@@ -13,7 +13,7 @@ const CLAVE = 'CAMBIA-ESTA-CLAVE';   // la misma que escribirán Diego y Ali en 
 // Correo (opcional). Déjalo así si solo quieren la notificación.
 const CORREOS = { diego: 'CORREO_DE_DIEGO@gmail.com', ali: 'CORREO_DE_ALI@gmail.com' };
 const HORA_AVISO = 8;          // hora del aviso (0 a 23), en la zona horaria del proyecto
-const AVISAR_DIAS_ANTES = 0;   // 0 = solo el mismo día · 1 = también el día anterior
+const AVISAR_DIAS_ANTES = 3;   // avisa desde 3 días antes hasta el día de pago (0 = solo el mismo día)
 const APP_URL = 'https://diegovalleg.github.io/finanzas-pareja/#casa';
 
 const COLS = ['id', 'fecha', 'ambiente', 'tipo', 'persona', 'categoria', 'monto', 'detalle', 'creado', 'pago_fijo'];
@@ -269,12 +269,12 @@ function avisarPagos(prueba) {
     const asunto = prueba ? 'Prueba: próximos pagos (' + soles_(total) + ')'
       : deHoy.length === lista.length
         ? (lista.length === 1 ? 'Hoy vence: ' + lista[0].f.nombre + ' ' + soles_(total) : 'Hoy vencen ' + lista.length + ' pagos (' + soles_(total) + ')')
-        : 'Pagos por vencer (' + soles_(total) + ')';
+        : (lista.length === 1 ? lista[0].f.nombre + ' ' + cuando_(lista[0].fecha, hoy) + ' (' + soles_(total) + ')' : 'Pagos por vencer (' + soles_(total) + ')');
     const filas = lista.map(x =>
       '<tr><td style="padding:10px 12px;border-bottom:1px solid #e2e8e9">' +
         '<b style="font-size:16px">' + esc_(x.f.nombre) + '</b><br>' +
         '<span style="color:#5b6b6f;font-size:13px">' + (x.f.amb === 'casa' ? 'Casa' : (x.f.amb === 'diego' ? 'Diego' : 'Ali')) +
-        ' · ' + (x.fecha === hoy ? '<b style="color:#9a5b00">vence hoy</b>' : 'vence el ' + fechaLarga_(x.fecha)) + '</span></td>' +
+        ' · ' + (x.fecha <= sumarDias_(hoy, 1) ? '<b style="color:#9a5b00">' + cuando_(x.fecha, hoy) + '</b>' : cuando_(x.fecha, hoy)) + '</span></td>' +
       '<td style="padding:10px 12px;border-bottom:1px solid #e2e8e9;text-align:right;font-weight:800;font-size:16px;white-space:nowrap">' + soles_(x.f.monto) + '</td></tr>'
     ).join('');
     const html =
@@ -300,13 +300,15 @@ function notificar_(items, hoy, prueba) {
     const quien = subs[ep].persona;
     const lista = items.filter(x => x.f.amb === 'casa' || !quien || x.f.amb === quien);
     if (!lista.length) return;
+    lista.sort((a, b) => a.fecha.localeCompare(b.fecha));
     const total = lista.reduce((s, x) => s + (Number(x.f.monto) || 0), 0);
-    const todosHoy = lista.every(x => x.fecha === hoy);
     const titulo = prueba ? 'Prueba: próximos pagos'
-      : lista.length === 1 ? (todosHoy ? 'Hoy vence: ' : 'Por vencer: ') + lista[0].f.nombre
-      : (todosHoy ? 'Hoy vencen ' : 'Por vencer: ') + lista.length + ' pagos';
-    const cuerpo = lista.map(x => x.f.nombre + ' · ' + soles_(x.f.monto) + (x.f.amb === 'casa' ? ' (casa)' : '') +
-      (x.fecha === hoy ? '' : ' · ' + fechaLarga_(x.fecha))).join('\n') + (lista.length > 1 ? '\nTotal: ' + soles_(total) : '');
+      : lista.length === 1 ? lista[0].f.nombre + ' ' + cuando_(lista[0].fecha, hoy)
+      : (lista.some(x => x.fecha === hoy) ? 'Pagos por vencer (uno vence hoy)' : lista.length + ' pagos por vencer');
+    const cuerpo = lista.length === 1
+      ? soles_(lista[0].f.monto) + (lista[0].f.amb === 'casa' ? ' · casa' : '') + ' · ' + fechaLarga_(lista[0].fecha) + '\nToca para abrir la app y pagar.'
+      : lista.map(x => x.f.nombre + ' · ' + soles_(x.f.monto) + (x.f.amb === 'casa' ? ' (casa)' : '') +
+        ' · ' + cuando_(x.fecha, hoy)).join('\n') + '\nTotal: ' + soles_(total);
     guardarMensaje_(ep, titulo, cuerpo);
     Logger.log((quien || '?') + ': ' + JSON.stringify(enviarPush_(ep)));
   });
@@ -451,6 +453,13 @@ function bytesAInt_(b) { return BigInt('0x' + (b.map(x => ((x & 255) + 256).toSt
 function intABytes_(v, len) { let h = v.toString(16); h = h.padStart(len * 2, '0'); const out = []; for (let i = 0; i < len; i++) out.push(parseInt(h.substr(i * 2, 2), 16)); return out; }
 function b64u_(b) { return Utilities.base64EncodeWebSafe(b.map(sb_)).replace(/=+$/, ''); }
 
+// "vence hoy", "vence mañana", "vence en 3 días (lunes 15)"
+function cuando_(fecha, hoy) {
+  if (fecha === hoy) return 'vence hoy';
+  if (fecha === sumarDias_(hoy, 1)) return 'vence mañana';
+  for (let i = 2; i <= 31; i++) if (fecha === sumarDias_(hoy, i)) return 'vence en ' + i + ' días (' + fechaLarga_(fecha).split(' de ')[0] + ')';
+  return 'vence el ' + fechaLarga_(fecha);
+}
 function mesesEntre_(a, b) { const x = a.split('-').map(Number), y = b.split('-').map(Number); return (y[0] - x[0]) * 12 + (y[1] - x[1]); }
 function pad_(n) { return String(n).padStart(2, '0'); }
 function ultimoDia_(ym) { const p = ym.split('-').map(Number); return new Date(p[0], p[1], 0).getDate(); }
