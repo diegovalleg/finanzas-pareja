@@ -236,6 +236,8 @@ function avisarPagos(prueba) {
   [mesDe_(hoy, -1), mesDe_(hoy, 0), mesDe_(hoy, 1)].forEach(ym => {
     leerFijos_().forEach(f => {
       if ((f.desde || '') > ym) return;
+      const cada = Math.max(1, Number(f.fechas && f.fechas._cada) || 1); // cada 2, 3, 6 o 12 meses
+      if (cada > 1 && mesesEntre_(f.desde || ym, ym) % cada !== 0) return;
       const fecha = (f.fechas && f.fechas[ym]) || (ym + '-' + pad_(Math.min(f.dia || 1, ultimoDia_(ym))));
       const pagado = movs.some(m => m.fijo === f.id && m.fecha.slice(0, 7) === ym);
       if (!pagado) pendientes.push({ f: f, fecha: fecha });
@@ -447,6 +449,7 @@ function bytesAInt_(b) { return BigInt('0x' + (b.map(x => ((x & 255) + 256).toSt
 function intABytes_(v, len) { let h = v.toString(16); h = h.padStart(len * 2, '0'); const out = []; for (let i = 0; i < len; i++) out.push(parseInt(h.substr(i * 2, 2), 16)); return out; }
 function b64u_(b) { return Utilities.base64EncodeWebSafe(b.map(sb_)).replace(/=+$/, ''); }
 
+function mesesEntre_(a, b) { const x = a.split('-').map(Number), y = b.split('-').map(Number); return (y[0] - x[0]) * 12 + (y[1] - x[1]); }
 function pad_(n) { return String(n).padStart(2, '0'); }
 function ultimoDia_(ym) { const p = ym.split('-').map(Number); return new Date(p[0], p[1], 0).getDate(); }
 function mesDe_(fecha, delta) { const p = fecha.split('-').map(Number); const d = new Date(p[0], p[1] - 1 + delta, 1); return d.getFullYear() + '-' + pad_(d.getMonth() + 1); }
