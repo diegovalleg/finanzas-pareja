@@ -42,18 +42,23 @@ function doPost(e) {
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return salida_({ error: 'ocupado' });
+  let nuevo = false;
   try {
-    if (b.op === 'set') guardarMov_(b.m);
+    if (b.op === 'set') nuevo = guardarMov_(b.m);
     else if (b.op === 'del') borrarMov_(String(b.id));
     else if (b.op === 'cfg') guardarCfg_(b.cfg || {});
     else if (b.op === 'fset') guardarFijo_(b.f);
     else if (b.op === 'fdel') borrarFijo_(String(b.id));
     else return salida_({ error: 'op' });
     SpreadsheetApp.flush();
-    return salida_({ ok: true });
   } finally {
     lock.releaseLock();
   }
+  // Aviso al otro cuando se registra algo nuevo de la casa. Si falla, el gasto ya quedó guardado.
+  if (nuevo && b.m.amb === 'casa') {
+    try { avisarMovimiento_(b.m, b.por); } catch (err) { console.error('Aviso de movimiento: ' + err); }
+  }
+  return salida_({ ok: true });
 }
 
 function salida_(o) {
@@ -126,13 +131,33 @@ function buscar_(h, id) {
   return 0;
 }
 
+// Devuelve true si es un movimiento nuevo (no una edición ni un reintento).
 function guardarMov_(m) {
-  if (!m || !m.id) return;
+  if (!m || !m.id) return false;
   const h = movsHoja_();
   const n = buscar_(h, String(m.id));
   const rango = n ? h.getRange(n, 1, 1, COLS.length) : h.getRange(h.getLastRow() + 1, 1, 1, COLS.length);
   rango.offset(0, 0, 1, 2).setNumberFormat('@'); // id y fecha (AAAA-MM-DD) se guardan como texto
   rango.setValues([fila_(m)]);
+  return !n;
+}
+
+// Notifica a los celulares del otro: quién, cuánto, en qué y cuánto queda en la cuenta.
+function avisarMovimiento_(m, por) {
+  const autor = por === 'ali' || por === 'diego' ? por : m.persona;
+  const subs = suscripciones_();
+  const eps = Object.keys(subs).filter(ep => subs[ep].persona !== autor);
+  if (!eps.length) return;
+  const aporte = m.tipo === 'aporte';
+  const saldo = leerMovs_().filter(x => x.amb === 'casa')
+    .reduce((s, x) => s + (x.tipo === 'aporte' ? x.monto : -x.monto), 0);
+  const titulo = (NOMBRES[autor] || 'Alguien') + (aporte ? ' depositó ' : ' registró un gasto de ') + soles_(m.monto);
+  const motivo = aporte ? (m.desc || 'Aporte a la cuenta de la casa') : (m.desc ? m.desc + ' · ' + m.cat : m.cat);
+  const cuerpo = motivo + '\nSaldo en la cuenta de la casa: ' + (saldo < 0 ? '-' : '') + soles_(Math.abs(saldo));
+  eps.forEach(ep => {
+    guardarMensaje_(ep, titulo, cuerpo, 'mov-' + m.id);
+    enviarPush_(ep);
+  });
 }
 
 function borrarMov_(id) {
@@ -332,14 +357,14 @@ function borrarSuscripcion_(ep) {
 function mensajes_() {
   try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('push_msgs') || '{}'); } catch (e) { return {}; }
 }
-function guardarMensaje_(ep, title, body) {
-  const m = mensajes_(); m[ep] = { title: title, body: body, t: Date.now() };
+function guardarMensaje_(ep, title, body, tag) {
+  const m = mensajes_(); m[ep] = { title: title, body: body, tag: tag || 'pagos', t: Date.now() };
   PropertiesService.getScriptProperties().setProperty('push_msgs', JSON.stringify(m));
 }
 function mensajePush_(ep) {
   if (!suscripciones_()[ep]) return { error: 'desconocido' };
   const m = mensajes_()[ep];
-  if (m && Date.now() - m.t < 36 * 3600 * 1000) return { title: m.title, body: m.body };
+  if (m && Date.now() - m.t < 36 * 3600 * 1000) return { title: m.title, body: m.body, tag: m.tag };
   return { title: 'Finanzas en pareja', body: 'Tienes pagos por revisar. Toca para abrir la app.' };
 }
 function pushPrueba_(ep) {

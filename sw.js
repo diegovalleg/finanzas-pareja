@@ -1,6 +1,6 @@
 /* Finanzas en pareja: permite instalar la app y abrirla sin internet.
    Sube el número de VERSION cuando cambies index.html para forzar la actualización. */
-const VERSION = 'fp-v18';
+const VERSION = 'fp-v19';
 const BASE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', e => {
@@ -47,7 +47,7 @@ const API = 'https://script.google.com/macros/s/AKfycbxQTKj7ixZb1B7o2DH4JsDkEoRr
 
 self.addEventListener('push', e => {
   e.waitUntil((async () => {
-    let titulo = 'Finanzas en pareja', cuerpo = 'Tienes pagos por revisar. Toca para abrir la app.';
+    let titulo = 'Finanzas en pareja', cuerpo = 'Tienes pagos por revisar. Toca para abrir la app.', tag = 'pagos';
     try {
       if (e.data) {
         try { const d = e.data.json(); titulo = d.title || titulo; cuerpo = d.body || cuerpo; } catch (x) { cuerpo = e.data.text() || cuerpo; }
@@ -58,11 +58,11 @@ self.addEventListener('push', e => {
           body: JSON.stringify({ op: 'paviso', endpoint: sub ? sub.endpoint : '' }), signal: ac.signal });
         clearTimeout(t);
         const j = await r.json();
-        if (j.title) { titulo = j.title; cuerpo = j.body || cuerpo; }
+        if (j.title) { titulo = j.title; cuerpo = j.body || cuerpo; tag = j.tag || tag; }
       }
     } catch (err) { /* sin conexión: se muestra el aviso genérico */ }
     await self.registration.showNotification(titulo, {
-      body: cuerpo, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'pagos', data: { url: './#casa' }
+      body: cuerpo, icon: 'icon-192.png', badge: 'icon-192.png', tag, data: { url: './#casa' }
     });
   })());
 });

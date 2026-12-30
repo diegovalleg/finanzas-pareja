@@ -511,7 +511,7 @@ function sheetStore(){
       let i=0,viejo=false;
       while(i<cola.length&&st.clave){
         const c=cola[i];let j;
-        try{j=await llamar({op:c.op,m:c.m,id:c.id,cfg:c.cfg,f:c.f})}catch{online=false;break}
+        try{j=await llamar({op:c.op,m:c.m,id:c.id,cfg:c.cfg,f:c.f,por:c.por})}catch{online=false;break}
         online=true;
         if(errorServidor(j)||j.error==='ocupado')break;
         // Script sin la versión nueva: los pagos fijos esperan aquí y lo demás se sigue subiendo.
@@ -545,7 +545,7 @@ function sheetStore(){
     else if(c.op==='fdel')k.fijos=k.fijos.filter(x=>x.id!==c.id);
     ls.set('fp_cache',JSON.stringify(k));
   };
-  const encolar=c=>{c.u=Date.now().toString(36)+Math.random().toString(36).slice(2,6);cola.push(c);guardarCola();pintar();flush()};
+  const encolar=c=>{c.por=quien;c.u=Date.now().toString(36)+Math.random().toString(36).slice(2,6);cola.push(c);guardarCola();pintar();flush()};
   Object.assign(st,{
     set:async m=>encolar({op:'set',m}),
     del:async id=>encolar({op:'del',id}),
@@ -943,9 +943,9 @@ function vPush(){
     instalar:'<p class="lead" style="margin:0">Para recibir avisos en el iPhone, primero agrega la app a tu inicio: en Safari toca <b>Compartir › Agregar a inicio</b> y ábrela desde ese ícono. Luego vuelve aquí.</p>',
     nosoporta:'<p class="lead" style="margin:0">Este navegador no permite notificaciones. En iPhone, usa la app agregada a tu inicio (iOS 16.4 o más nuevo).</p>',
     bloqueado:'<p class="lead" style="margin:0">Las notificaciones están bloqueadas. Actívalas en <b>Ajustes del iPhone › Notificaciones › Finanzas</b> y vuelve a abrir la app.</p>',
-    apagado:`<p class="lead" style="margin:0">Te avisamos en este celular el día de cada pago fijo (8 a. m.): los de la casa y los de ${esc(quienN)}.</p>
+    apagado:`<p class="lead" style="margin:0">Te avisamos en este celular cuando el otro registre un gasto o depósito de la casa, y los días de pago (8 a. m.): los de la casa y los de ${esc(quienN)}.</p>
       <button class="pri" id="pushOn" ${push.ocupado?'disabled':''}>${svg('bell')}${push.ocupado?'Activando…':'Activar notificaciones'}</button>`,
-    activo:`<p class="lead" style="margin:0"><span class="tag ok">${svg('check','i fi')}Activadas</span> en este celular para ${esc(quienN)}. Llegan a las 8 a. m. el día de cada pago, aunque la app esté cerrada.</p>
+    activo:`<p class="lead" style="margin:0"><span class="tag ok">${svg('check','i fi')}Activadas</span> en este celular para ${esc(quienN)}. Llegan los gastos y depósitos de la casa que registre el otro, y los pagos a las 8 a. m., aunque la app esté cerrada.</p>
       <div class="row2" style="white-space:nowrap"><button id="pushTest" ${push.ocupado?'disabled':''}>${svg('bell')}Enviar prueba</button><button class="ghost" id="pushOff" ${push.ocupado?'disabled':''}>Desactivar</button></div>`
   }[push.estado]||'';
   return `<div class="card settings"><h2 style="margin:0;display:flex;align-items:center;gap:8px">${svg('bell')}Avisos de pagos</h2>${cuerpo}${push.msg?`<p class="lead" role="status" style="margin:0;font-size:14px">${esc(push.msg)}</p>`:''}</div>`;
