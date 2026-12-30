@@ -1053,6 +1053,18 @@ $('main').addEventListener('submit',async e=>{
 function mover(n){const[y,m]=ym.split('-').map(Number);const d=new Date(y,m-1+n,1);ym=d.getFullYear()+'-'+pad(d.getMonth()+1);render()}
 $('prev').onclick=()=>mover(-1);$('next').onclick=()=>mover(1);
 addEventListener('hashchange',()=>{q='';render();$('main').focus({preventScroll:true});scrollTo(0,0)});
+// iOS: al cerrar el teclado, la barra de abajo puede quedarse a media pantalla. Un micro scroll la vuelve a su sitio.
+function reajustar(){
+  const a=document.activeElement;
+  if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;
+  const y=scrollY;scrollTo(0,y>0?y-1:1);scrollTo(0,y);
+}
+const reajustarLuego=()=>[60,350,800].forEach(t=>setTimeout(reajustar,t));
+$('dlg').addEventListener('close',()=>{const a=document.activeElement;if(a&&$('dlg').contains(a))a.blur();reajustarLuego()});
+document.addEventListener('focusout',reajustarLuego);
+addEventListener('hashchange',reajustarLuego);
+addEventListener('pageshow',reajustarLuego);
+if(window.visualViewport)visualViewport.addEventListener('resize',reajustarLuego);
 
 /* ===== Arranque ===== */
 render();
