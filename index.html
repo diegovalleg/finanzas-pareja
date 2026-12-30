@@ -443,7 +443,7 @@ const IC={
 const svg=(k,cls='i')=>`<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]||IC.dots}</svg>`;
 
 const CAT_CASA=[['Alquiler y servicios','zap'],['Comida y casa','cart'],['Deudas','card'],['Ahorro y emergencias','shield'],['Otros de la casa','dots']];
-const CAT_PER=[['Comida fuera','food'],['Transporte','bus'],['Ropa y cuidado personal','shirt'],['Salidas y gustos','star'],['Salud','heart'],['Suscripciones y celular','phone'],['Regalos','gift'],['Otros','dots']];
+const CAT_PER=[['Servicios','zap'],['Comida fuera','food'],['Transporte','bus'],['Ropa y cuidado personal','shirt'],['Salidas y gustos','star'],['Salud','heart'],['Suscripciones y celular','phone'],['Regalos','gift'],['Otros','dots']];
 const CAT_IC=Object.fromEntries([...CAT_CASA,...CAT_PER,['Aporte','wallet']]);
 const P={diego:{n:'Diego',c:'var(--d)'},ali:{n:'Ali',c:'var(--a)'}};
 const DEF={ingDiego:0,ingAli:0,metaCasa:0,presDiego:0,presAli:0}; // los montos reales se ponen en Ajustes, no aquí
@@ -602,7 +602,7 @@ function listaMovs(arr,amb){
   for(const m of fil){
     if(m.fecha!==dia){if(dia)out+='</ul>';dia=m.fecha;out+=`<div class="day">${esc(diaNombre(dia))}</div><ul class="list">`}
     const ap=m.tipo==='aporte';
-    const tit=m.desc||(ap?'Aporte a la cuenta':m.cat);
+    const tit=m.desc||(ap?(m.amb==='casa'?'Aporte a la cuenta':'Depósito a su saldo'):m.cat);
     const sub=[ap?'Aporte':m.cat];
     out+=`<li class="it"><div class="ic ${ap?'ap':''}">${svg(CAT_IC[m.cat]||'dots')}</div>
       <div><div class="t1">${esc(tit)}</div><div class="t2">${m.fijo?`<span class="who">${svg('repeat','i fi')}Fijo</span>${m.desc?' · ':''}`:''}${m.desc?esc(sub[0]):''}${m.amb==='casa'?`${m.desc?' · ':''}<span class="who"><i style="background:${P[m.persona]?.c}"></i>${esc(quienMov(m))}</span>`:''}</div></div>
@@ -614,7 +614,7 @@ function listaMovs(arr,amb){
 function vAportes(){
   const p=pct(),meta=+cfg.metaCasa||0;
   return '<div class="cmp">'+['diego','ali'].map(k=>{
-    const hecho=suma(lista(m=>delMes(m)&&m.tipo==="aporte"&&m.persona===k)),toca=Math.round(meta*p[k]),falta=toca-hecho;
+    const hecho=suma(lista(m=>delMes(m)&&m.amb==="casa"&&m.tipo==="aporte"&&m.persona===k)),toca=Math.round(meta*p[k]),falta=toca-hecho;
     const st=!meta?'':falta>0.005?`<span class="tag bad">Le falta ${fmt(falta)}</span>`:`<span class="tag ok">Al día${falta<-0.005?' · +'+fmt(-falta):''}</span>`;
     return `<div><div class="h"><span class="who"><i style="background:${P[k].c}"></i><b>${P[k].n}</b>&nbsp;<span style="color:var(--mut)">pone el ${Math.round(p[k]*100)}%</span></span>${st}</div>
     <div class="track" role="progressbar" aria-label="Aporte de ${P[k].n}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${toca?Math.round(Math.min(hecho/toca,1)*100):0}"><i style="width:${toca?Math.min(hecho/toca,1)*100:0}%;background:${P[k].c}"></i></div>
@@ -819,7 +819,7 @@ function abrirFijo(f,pre){
 /* ===== Vistas ===== */
 function vResumen(){
   const casaG=lista(m=>delMes(m)&&m.amb==='casa'&&m.tipo==='gasto');
-  const pd=lista(m=>delMes(m)&&m.amb==='diego'),pa=lista(m=>delMes(m)&&m.amb==='ali');
+  const pd=lista(m=>delMes(m)&&m.amb==='diego'&&m.tipo!=='aporte'),pa=lista(m=>delMes(m)&&m.amb==='ali'&&m.tipo!=='aporte');
   const tC=suma(casaG),tD=suma(pd),tA=suma(pa),tot=tC+tD+tA,meta=+cfg.metaCasa||0;
   const parts=[['Casa',tC,'var(--pri)'],['Diego',tD,'#5eead4'],['Ali',tA,'var(--a)']];
   return `${vVault()}
@@ -843,17 +843,24 @@ function vCasa(){
   <section class="card"><h2>Gastos por categoría</h2>${bars(porCat(g),'var(--pri)')}</section></div>`;
 }
 function vPersonal(k){
-  const arr=lista(m=>delMes(m)&&m.amb===k),t=suma(arr),pres=+cfg['pres'+(k==='diego'?'Diego':'Ali')]||0,otro=k==='diego'?'ali':'diego';
+  const todo=lista(m=>delMes(m)&&m.amb===k),arr=todo.filter(m=>m.tipo!=='aporte'),t=suma(arr),pres=+cfg['pres'+(k==='diego'?'Diego':'Ali')]||0,otro=k==='diego'?'ali':'diego';
   const top=porCat(arr)[0];
+  // Saldo: depósitos menos gastos, desde el mes del primer depósito. Lo que sobra pasa al mes siguiente.
+  const hist=lista(m=>m.amb===k&&m.fecha.slice(0,7)<=ym),deps=hist.filter(m=>m.tipo==='aporte');
+  const desde=deps.length?deps[deps.length-1].fecha.slice(0,7):'';
+  const depTot=suma(deps),gasTot=suma(hist.filter(m=>m.tipo!=='aporte'&&m.fecha.slice(0,7)>=desde)),saldo=Math.round((depTot-gasTot)*100)/100;
+  const depMes=suma(todo.filter(m=>m.tipo==='aporte'));
+  const mes=esc(mesNombre(ym).split(' ')[0].toLowerCase());
   return `<section class="vault ${k}" aria-labelledby="pT">
-    <div class="eyebrow"><span id="pT">${svg('user')}Gasto personal de ${P[k].n}</span>${pres?`<span class="badge ${t>pres?'neg':''}">${t>pres?'Pasó su límite':Math.round(t/pres*100)+'% del límite'}</span>`:''}</div>
-    <div class="saldo">${big('per-'+k,t)}</div>
-    <p class="sub">${esc(mesNombre(ym))} · ${arr.length} ${arr.length===1?'gasto':'gastos'}${top?` · más en ${esc(top[0].toLowerCase())}`:''}. ${P[otro].n} también lo ve.</p>
-    ${pres?`<div class="prog" role="progressbar" aria-label="Límite usado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(Math.min(t/pres,1)*100)}"><i style="width:${Math.min(t/pres,1)*100}%;background:#fff"></i></div><p class="sub" style="margin-top:8px">${t>pres?`Se pasó por ${fmt(t-pres)}`:`Le quedan ${fmt(pres-t)} de ${fmt(pres)}`}</p>`:''}
-    <div class="vacts" style="grid-template-columns:1fr"><button class="w" data-add="${k}" data-tipo="gasto">${svg('plus')}Agregar gasto de ${P[k].n}</button></div>
+    <div class="eyebrow"><span id="pT">${svg('wallet')}Saldo de ${P[k].n}</span>${desde?`<span class="badge ${saldo<0?'neg':''}">${saldo<0?'En rojo':'Disponible'}</span>`:''}</div>
+    <div class="saldo">${big('per-'+k,desde?saldo:0)}</div>
+    <p class="sub">${desde?`Depositado en ${mes}: ${fmt(depMes)} · gastado: ${fmt(t)}`:`Deposita un monto y cada gasto se irá restando. Gastado en ${mes}: ${fmt(t)}`}${top?` · más en ${esc(top[0].toLowerCase())}`:''}. ${P[otro].n} también lo ve.</p>
+    ${desde&&depTot?`<div class="prog" role="progressbar" aria-label="Saldo que queda" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(Math.max(Math.min(saldo/depTot,1),0)*100)}"><i style="width:${Math.max(Math.min(saldo/depTot,1),0)*100}%;background:#fff"></i></div>`:''}
+    ${pres?`<p class="sub" style="margin-top:8px">${t>pres?`Pasó su límite del mes por ${fmt(t-pres)}`:`Límite del mes: quedan ${fmt(pres-t)} de ${fmt(pres)}`}</p>`:''}
+    <div class="vacts"><button class="w" data-add="${k}" data-tipo="aporte">${svg('plus')}Depositar</button><button class="t" data-add="${k}" data-tipo="gasto">${svg('cart')}Gasto de ${P[k].n}</button></div>
   </section>
   ${cardFijos(k)}
-  <div class="side"><section class="card"><h2>Gastos</h2>${listaMovs(arr,k)}</section><section class="card"><h2>Por categoría</h2>${bars(porCat(arr),P[k].c)}</section></div>`;
+  <div class="side"><section class="card"><h2>Movimientos</h2>${listaMovs(todo,k)}</section><section class="card"><h2>En qué se va</h2>${bars(porCat(arr),P[k].c)}</section></div>`;
 }
 function vAjustes(){
   const p=pct(),f=(n,l,h='')=>`<label>${l}<input name="${n}" type="number" inputmode="decimal" step="0.01" min="0" value="${+cfg[n]||0}">${h?`<small>${h}</small>`:''}</label>`;
@@ -972,7 +979,7 @@ function abrir(m,ambIni,tipoIni,pre){
   m=m||{amb:ambIni||(['diego','ali'].includes(vista())?vista():'casa'),tipo:tipoIni||'gasto',persona:quien,fecha:ym===hoy().slice(0,7)?hoy():ym+'-01',...(pre||{})};
   const f=$('sheet');
   const segAmb=`<div class="lbl">¿De quién es?<div class="seg" role="radiogroup">${[['casa','Casa'],['diego','Diego'],['ali','Ali']].map(([k,l])=>`<label><input type="radio" name="amb" value="${k}" ${m.amb===k?'checked':''} ${ed?'disabled':''}><span>${l}</span></label>`).join('')}</div></div>`;
-  f.innerHTML=`<div class="hd"><h2 id="dlgT" style="margin:0">${ed?'Editar':titulo||(m.tipo==='aporte'?'Depositar en la cuenta':'Agregar')}</h2><button type="button" class="ghost icon" id="cerrar" aria-label="Cerrar">${svg('x')}</button></div>
+  f.innerHTML=`<div class="hd"><h2 id="dlgT" style="margin:0">${ed?'Editar':titulo||(m.tipo==='aporte'?'Depositar':'Agregar')}</h2><button type="button" class="ghost icon" id="cerrar" aria-label="Cerrar">${svg('x')}</button></div>
   <label>Monto<div class="amount"><em>S/</em><input name="monto" id="monto" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" value="${m.monto??''}" aria-describedby="montoErr"></div><span class="err" id="montoErr" role="alert"></span></label>
   ${segAmb}<div id="dyn"></div>
   <label>Detalle (opcional)<input name="desc" maxlength="80" placeholder="Ej. luz de diciembre" value="${esc(m.desc||'')}"></label>
@@ -980,12 +987,12 @@ function abrir(m,ambIni,tipoIni,pre){
   <div class="foot"><button type="button" id="cancelar">Cancelar</button><button class="pri" type="submit" id="okBtn">${ed?'Guardar cambios':'Agregar'}</button></div>`;
   const dyn=()=>{
     const amb=f.amb.value||m.amb,casa=amb==='casa';
-    const tipo=casa?(f.querySelector('input[name=tipo]:checked')?.value||m.tipo||'gasto'):'gasto';
+    const tipo=f.querySelector('input[name=tipo]:checked')?.value||m.tipo||'gasto';
     const cats=casa?CAT_CASA:CAT_PER;const sel=cats.some(c=>c[0]===m.cat)?m.cat:cats[0][0];
-    $('dyn').innerHTML=(casa?`<div class="lbl">Tipo<div class="seg" role="radiogroup">${[['gasto','Gasto de la casa'],['aporte','Aporte a la cuenta']].map(([k,l])=>`<label><input type="radio" name="tipo" value="${k}" ${tipo===k?'checked':''}><span>${l}</span></label>`).join('')}</div></div>
+    $('dyn').innerHTML=`<div class="lbl">Tipo<div class="seg" role="radiogroup">${(casa?[['gasto','Gasto de la casa'],['aporte','Aporte a la cuenta']]:[['gasto','Gasto'],['aporte','Depositar saldo']]).map(([k,l])=>`<label><input type="radio" name="tipo" value="${k}" ${tipo===k?'checked':''}><span>${l}</span></label>`).join('')}</div></div>`+(casa?`
       <div class="lbl">¿Quién?<div class="seg" role="radiogroup">${Object.entries(P).map(([k,p])=>`<label><input type="radio" name="persona" value="${k}" ${(m.persona||quien)===k?'checked':''}><span>${p.n}</span></label>`).join('')}</div></div>`:'')+
       (tipo==='aporte'?'':`<div class="lbl">Categoría<div class="chips" role="radiogroup">${cats.map(([c,i])=>`<label><input type="radio" name="cat" value="${esc(c)}" ${c===sel?'checked':''}><span>${svg(i)}${esc(c)}</span></label>`).join('')}</div></div>`);
-    if(!ed){const ap=tipo==='aporte';$('okBtn').textContent=ap?'Depositar':titulo?'Registrar pago':'Agregar';$('dlgT').textContent=ap?'Depositar en la cuenta':titulo||'Agregar'}
+    if(!ed){const ap=tipo==='aporte';$('okBtn').textContent=ap?'Depositar':titulo?'Registrar pago':'Agregar';$('dlgT').textContent=ap?(casa?'Depositar en la cuenta':'Depositar para '+P[amb].n):titulo||'Agregar'}
   };
   dyn();
   f.oninput=null;
@@ -996,7 +1003,7 @@ function abrir(m,ambIni,tipoIni,pre){
     const monto=Math.round(parseFloat(f.monto.value)*100)/100;
     if(!(monto>0)){f.monto.setAttribute('aria-invalid','true');$('montoErr').textContent='Escribe un monto mayor a 0.';f.monto.focus();return}
     const amb=ed?m.amb:f.amb.value,casa=amb==='casa';
-    const tipo=casa?(f.querySelector('input[name=tipo]:checked')?.value||'gasto'):'gasto';
+    const tipo=f.querySelector('input[name=tipo]:checked')?.value||'gasto';
     const n={...m,id:m.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),amb,tipo,
       persona:casa?(f.querySelector('input[name=persona]:checked')?.value||quien):amb,monto,
       cat:tipo==='aporte'?'Aporte':(f.querySelector('input[name=cat]:checked')?.value||'Otros'),
