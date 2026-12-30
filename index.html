@@ -693,7 +693,7 @@ const mesesEntre=(a,b)=>{const[ya,ma]=a.split('-').map(Number),[yb,mb]=b.split('
 const tocaEnMes=(f,mes)=>{const d=f.desde||mes;if(d>mes)return false;const c=cadaDe(f);return c===1||mesesEntre(d,mes)%c===0};
 const proximoMes=(f,mes)=>{for(let i=1;i<=12;i++){const m=sumaMes(mes,i);if(tocaEnMes(f,m))return m}return null};
 const fijosDe=amb=>[...fijos.values()].filter(f=>(amb==='todos'||f.amb===amb)&&tocaEnMes(f,ym));
-const otrosMeses=amb=>[...fijos.values()].filter(f=>(amb==='todos'||f.amb===amb)&&cadaDe(f)>1&&!tocaEnMes(f,ym));
+const otrosMeses=amb=>[...fijos.values()].filter(f=>(amb==='todos'||f.amb===amb)&&(cadaDe(f)>1||f.desde>ym)&&!tocaEnMes(f,ym));
 const pagoDe=f=>lista(m=>delMes(m)&&m.fijo===f.id);
 function estadoFijo(f,pagos){
   if(pagos.length)return['ok','Pagado'];
@@ -778,7 +778,7 @@ function abrirFijo(f,pre){
   <div id="dyn"></div>
   <label>Se repite<select name="cada">${FRECS.map(([k,l])=>`<option value="${k}" ${k===cada0?'selected':''}>${l}</option>`).join('')}</select></label>
   <div class="lbl">Día de pago<div class="seg" role="radiogroup">${[['dia','El mismo día'],['fin','A fin de mes']].map(([k,l])=>`<label><input type="radio" name="cuando" value="${k}" ${(+f.dia>=31?'fin':'dia')===k?'checked':''}><span>${l}</span></label>`).join('')}</div></div>
-  <label id="diaWrap" ${+f.dia>=31?'hidden':''}>Fecha límite de pago<input name="fecha" type="date" value="${venceNormal({dia:+f.dia>=31?1:+f.dia||1},cada0>1&&f.desde?f.desde:ym)}" aria-describedby="diaErr"><span class="err" id="diaErr" role="alert"></span></label>
+  <label id="diaWrap" ${+f.dia>=31?'hidden':''}>Fecha límite de pago<input name="fecha" type="date" value="${venceNormal({dia:+f.dia>=31?1:+f.dia||1},f.desde&&(cada0>1||f.desde>ym)?f.desde:ym)}" aria-describedby="diaErr"><span class="err" id="diaErr" role="alert"></span></label>
   <p class="lead" id="diaPrev" style="margin:-6px 0 0;font-size:14px"></p>
   <div class="foot">${ed?`<button type="button" class="ghost danger" id="fBorrar">${svg('trash')}Borrar</button>`:''}<button type="button" id="cancelar">Cancelar</button><button class="pri" type="submit" id="okBtn">${ed?'Guardar':'Agregar pago fijo'}</button></div>`;
   const dyn=()=>{const amb=s.amb.value,cats=amb==='casa'?CAT_CASA:CAT_PER,sel=cats.some(c=>c[0]===f.cat)?f.cat:cats[0][0];
@@ -792,7 +792,8 @@ function abrirFijo(f,pre){
     if(!d){$('diaPrev').textContent='';return}
     if(c>1){const m0=mesInicio(),fs=[0,1,2].map(i=>fechaCorta(venceNormal({dia:d},sumaMes(m0,i*c))));
       $('diaPrev').textContent=`${frecTxt(c)}${fin?', a fin de mes':', el día '+d}. Próximas: ${fs.join(' · ')}.`;return}
-    $('diaPrev').textContent=fin?'Se repite el último día de cada mes. Este mes: '+fechaCorta(venceNormal({dia:31})):`Se repite el día ${d} de cada mes${d>28?' (o el último día si el mes es más corto)':''}.`};
+    const fut=!fin&&s.fecha.value.slice(0,7)>hoy().slice(0,7)?' Empieza en '+mesNombre(s.fecha.value.slice(0,7)).toLowerCase()+'.':'';
+    $('diaPrev').textContent=fin?'Se repite el último día de cada mes. Este mes: '+fechaCorta(venceNormal({dia:31})):`Se repite el día ${d} de cada mes${d>28?' (o el último día si el mes es más corto)':''}.${fut}`};
   prev();
   s.oninput=e=>{if(e.target.name==='fecha')prev()};
   s.onchange=e=>{if(e.target.name==='amb'){f.cat='';dyn()}if(e.target.name==='cuando'){prev();if(s.cuando.value==='dia')s.fecha.focus()}if(e.target.name==='fecha'||e.target.name==='cada')prev()};
@@ -808,9 +809,10 @@ function abrirFijo(f,pre){
     if(cada>1)fechas._cada=cada;else delete fechas._cada;
     delete fechas._rep;delete fechas._resp;
     if(s.amb.value==='casa')fechas._resp=s.querySelector('input[name=resp]:checked')?.value||'ambos';
+    const mesElegido=s.cuando.value==='dia'&&s.fecha.value!==s.fecha.defaultValue?s.fecha.value.slice(0,7):'';
     const n={...f,id:f.id||'f'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),nombre,monto,amb:s.amb.value,
       cat:s.querySelector('input[name=cat]:checked')?.value||'Otros',dia:diaSel(),fechas,
-      desde:cada>1?mesInicio():(cada0>1?hoy().slice(0,7):f.desde||(ym<hoy().slice(0,7)?ym:hoy().slice(0,7))),creado:f.creado||Date.now()};
+      desde:cada>1?mesInicio():mesElegido&&(mesElegido>hoy().slice(0,7)||f.desde>hoy().slice(0,7))?mesElegido:(cada0>1?hoy().slice(0,7):f.desde||(ym<hoy().slice(0,7)?ym:hoy().slice(0,7))),creado:f.creado||Date.now()};
     $('dlg').close();await guardarFijo(n);aviso(ed?'Pago fijo guardado':'Pago fijo agregado: '+nombre);
   };
   abrirModal();if(!tactil)setTimeout(()=>{if(!ed)(f.nombre?$('monto'):s.nombre).focus()},50);
