@@ -154,6 +154,15 @@ small{font-weight:500}
 @media(max-width:900px){.side{grid-template-columns:minmax(0,1fr)}}
 section{margin-bottom:16px}
 section.card h2{margin-bottom:16px}
+.dg{border-top:1px solid rgba(127,127,127,.2)}
+.dg summary{display:flex;justify-content:space-between;gap:12px;padding:12px 0;cursor:pointer;list-style:none;font-weight:700}
+.dg summary::-webkit-details-marker{display:none}
+.dg summary span::before{content:'▸';display:inline-block;width:16px;color:var(--mut)}
+.dg[open] summary span::before{content:'▾'}
+.dg summary span::first-letter{text-transform:uppercase}
+.dg ul{list-style:none;margin:0;padding:0 0 12px 16px}
+.dg li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;font-size:14px}
+.dg small{color:var(--mut)}
 
 .bars{display:grid;gap:14px}
 .bar .l{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:15px}
@@ -611,16 +620,6 @@ function listaMovs(arr,amb){
   }
   return out+'</ul>';
 }
-function vAportes(){
-  const p=pct(),meta=+cfg.metaCasa||0;
-  return '<div class="cmp">'+['diego','ali'].map(k=>{
-    const hecho=suma(lista(m=>delMes(m)&&m.amb==="casa"&&m.tipo==="aporte"&&m.persona===k)),toca=Math.round(meta*p[k]),falta=toca-hecho;
-    const st=!meta?'':falta>0.005?`<span class="tag bad">Le falta ${fmt(falta)}</span>`:`<span class="tag ok">Al día${falta<-0.005?' · +'+fmt(-falta):''}</span>`;
-    return `<div><div class="h"><span class="who"><i style="background:${P[k].c}"></i><b>${P[k].n}</b>&nbsp;<span style="color:var(--mut)">pone el ${Math.round(p[k]*100)}%</span></span>${st}</div>
-    <div class="track" role="progressbar" aria-label="Aporte de ${P[k].n}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${toca?Math.round(Math.min(hecho/toca,1)*100):0}"><i style="width:${toca?Math.min(hecho/toca,1)*100:0}%;background:${P[k].c}"></i></div>
-    <small style="color:var(--mut)">Aportó ${fmt(hecho)}${meta?` de ${fmt(toca)}`:''}</small></div>`}).join('')+
-    (meta?'':'<p class="lead">Pon el presupuesto mensual de la casa en Ajustes para ver cuánto le toca a cada uno.</p>')+'</div>';
-}
 function vPerCmp(pd,pa){
   const cats=[...new Set([...pd,...pa].map(m=>m.cat))];
   if(!cats.length)return vacio('Todavía no hay gastos personales este mes.');
@@ -649,24 +648,22 @@ const ini=n=>n[0];
 
 /* ===== Tarjeta de la cuenta mancomunada ===== */
 function vVault(){
-  const p=pct(),meta=+cfg.metaCasa||0;
+  // Caja de la casa: lo que depositan los dos menos lo que se gasta. No es ahorro ni meta.
   const hasta=m=>m.amb==='casa'&&m.fecha.slice(0,7)<=ym;
-  const saldo=suma(lista(m=>hasta(m)&&m.tipo==='aporte'))-suma(lista(m=>hasta(m)&&m.tipo==='gasto'));
+  const saldo=Math.round((suma(lista(m=>hasta(m)&&m.tipo==='aporte'))-suma(lista(m=>hasta(m)&&m.tipo==='gasto')))*100)/100;
   const gastoMes=suma(lista(m=>delMes(m)&&m.amb==='casa'&&m.tipo==='gasto'));
-  const per=['diego','ali'].map(k=>{const hecho=suma(lista(m=>delMes(m)&&m.amb==='casa'&&m.tipo==='aporte'&&m.persona===k));return{k,hecho,toca:Math.round(meta*p[k]*100)/100}});
-  const dep=per[0].hecho+per[1].hecho,falta=Math.max(meta-dep,0),pctDep=meta?Math.min(dep/meta,1):0;
-  const seg=per.map(x=>meta?`<i style="width:${Math.min(x.hecho/meta,1)*100}%;background:${x.k==='diego'?'#7ff0d8':'#ffb38a'}"></i>`:'').join('');
+  const per=['diego','ali'].map(k=>({k,hecho:suma(lista(m=>delMes(m)&&m.amb==='casa'&&m.tipo==='aporte'&&m.persona===k))}));
+  const dep=per[0].hecho+per[1].hecho,mes=esc(mesNombre(ym).split(' ')[0].toLowerCase());
   return `<section class="vault" aria-labelledby="vT">
-    <div class="eyebrow"><span id="vT">${svg('wallet')}Cuenta mancomunada</span><span class="badge ${saldo<0?'neg':''}">${saldo<0?'En rojo':'Disponible'}</span></div>
+    <div class="eyebrow"><span id="vT">${svg('wallet')}Cuenta mancomunada</span><span class="badge ${saldo<0?'neg':''}">${saldo<0?'Falta depositar':'Queda'}</span></div>
     <div class="saldo">${big('saldo',saldo)}</div>
-    <p class="sub">Depósitos menos gastos de la casa hasta ${esc(mesNombre(ym).toLowerCase())}${gastoMes?` · este mes salieron ${fmt(gastoMes)}`:''}</p>
+    <p class="sub">${saldo<0?`Falta depositar ${fmt(-saldo)} para cubrir los gastos de la casa.`:'Lo que queda para los gastos de la casa.'}</p>
     <div class="dep">
       <div class="row">
-        <div><div class="lab">Depositado en ${esc(mesNombre(ym).split(' ')[0].toLowerCase())}</div><div class="num">${big('dep',dep)}</div></div>
-        <div class="meta">${meta?(falta>0.005?`Falta<b>${fmt(falta)}</b>`:`Meta<b>Cumplida</b>`):'Sin meta<b>—</b>'}</div>
+        <div><div class="lab">Depositado en ${mes}</div><div class="num">${big('dep',dep)}</div></div>
+        <div class="meta">Gastado<b>${fmt(gastoMes)}</b></div>
       </div>
-      <div class="prog" role="progressbar" aria-label="Depositado del mes" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pctDep*100)}">${seg}</div>
-      <div class="people">${per.map(x=>{const f=x.toca-x.hecho;return `<div class="pp"><span class="av" style="background:${x.k==='diego'?'#0e8a85':'#d0571d'}" aria-hidden="true">${ini(P[x.k].n)}</span><div><small>${P[x.k].n}</small><b>${fmt(x.hecho)}</b><small>${meta?(f>0.005?`<span class="bad">falta ${fmt(f)}</span>`:'<span class="okt">al día</span>'):Math.round(p[x.k]*100)+'%'}</small></div></div>`}).join('')}</div>
+      <div class="people">${per.map(x=>`<div class="pp"><span class="av" style="background:${x.k==='diego'?'#0e8a85':'#d0571d'}" aria-hidden="true">${ini(P[x.k].n)}</span><div><small>${P[x.k].n}</small><b>${fmt(x.hecho)}</b><small>depositó</small></div></div>`).join('')}</div>
     </div>
     <div class="vacts"><button class="w" data-add="casa" data-tipo="aporte">${svg('plus')}Depositar</button><button class="t" data-add="casa" data-tipo="gasto">${svg('cart')}Gasto casa</button></div>
   </section>`;
@@ -728,12 +725,10 @@ function cardFijos(amb,soloPend){
   const show=soloPend?falta:rows;
   if(soloPend&&!show.length)return `<section class="card fijos ok"><div class="fh"><h2>${svg('check')}Pagos fijos al día</h2><span class="tag ok">${nPag} de ${rows.length}</span></div><p class="lead" style="margin:0">Todo lo de ${esc(mesNombre(ym).split(' ')[0].toLowerCase())} está pagado.</p></section>`;
   const vencidos=falta.filter(r=>r.st[0]==='bad').length;
-  const meta=+cfg.metaCasa||0;
   return `<section class="card fijos"><div class="fh"><h2>${svg('repeat')}${soloPend?'Por pagar este mes':'Pagos fijos'}</h2>
       ${soloPend?(vencidos?`<span class="tag bad">${vencidos} ${vencidos===1?'vencido':'vencidos'}</span>`:''):`<button class="ghost sm" data-fnew="" data-famb="${amb}">${svg('plus')}Nuevo</button>`}</div>
     <div class="fsum"><span><b>${fmt(pag)}</b> de ${fmt(tot)} pagado</span><span>${nPag} de ${rows.length}</span></div>
     <div class="track" role="progressbar" aria-label="Pagos fijos pagados" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${tot?Math.round(pag/tot*100):0}"><i style="width:${tot?Math.min(pag/tot,1)*100:0}%;background:var(--ok)"></i></div>
-    ${esCasa&&meta&&!soloPend?`<p class="lead" style="margin:8px 0 0;font-size:13px">Los pagos fijos son el ${Math.round(tot/meta*100)}% del presupuesto de la casa.</p>`:''}
     <ul class="list">${show.map(({f,p,st,pagado})=>`<li class="fx ${p.length?'done':''}">
       ${(()=>{const d=p.length?p[0].fecha:vence(f),inner=`<b>${+d.slice(8)}</b><small>${mesCorto(d)}</small>`;
         return p.length?`<span class="cal ${st[0]}" aria-hidden="true">${inner}</span>`:`<button class="cal ${st[0]}" data-fdate="${esc(f.id)}" aria-label="Cambiar la fecha de ${esc(f.nombre)} solo este mes. Ahora: ${fechaCorta(d)}">${inner}<i class="pen">${svg('edit')}</i></button>`})()}
@@ -822,12 +817,12 @@ function abrirFijo(f,pre){
 function vResumen(){
   const casaG=lista(m=>delMes(m)&&m.amb==='casa'&&m.tipo==='gasto');
   const pd=lista(m=>delMes(m)&&m.amb==='diego'&&m.tipo!=='aporte'),pa=lista(m=>delMes(m)&&m.amb==='ali'&&m.tipo!=='aporte');
-  const tC=suma(casaG),tD=suma(pd),tA=suma(pa),tot=tC+tD+tA,meta=+cfg.metaCasa||0;
+  const tC=suma(casaG),tD=suma(pd),tA=suma(pa),tot=tC+tD+tA;
   const parts=[['Casa',tC,'var(--pri)'],['Diego',tD,'#5eead4'],['Ali',tA,'var(--a)']];
   return `${vVault()}
   ${cardFijos('todos',true)}
   <div class="card spend"><div class="top2"><div><div class="cap">Gastaron en ${esc(mesNombre(ym).toLowerCase())} (casa + personal)</div><div class="big">${fmt(tot)}</div></div>
-    ${meta?`<span class="tag ${tC>meta?'bad':'ok'}">Casa: ${Math.round(tC/meta*100)}% del presupuesto</span>`:''}</div>
+</div>
     <div class="stack3" role="img" aria-label="${parts.map(p=>p[0]+' '+fmt(p[1])).join(', ')}">${tot?parts.map(([k,v,c])=>v?`<i style="width:${v/tot*100}%;background:${c}"></i>`:'').join(''):''}</div>
     <div class="legend">${parts.map(([k,v,c])=>`<span><i class="dot" style="background:${c}"></i>${k} <b>${fmt(v)}</b></span>`).join('')}</div></div>
   <div class="grid">
@@ -837,12 +832,22 @@ function vResumen(){
 }
 function vCasa(){
   const g=lista(m=>delMes(m)&&m.amb==='casa'&&m.tipo==='gasto');
-  const todo=lista(m=>delMes(m)&&m.amb==='casa'),meta=+cfg.metaCasa||0,t=suma(g);
+  const todo=lista(m=>delMes(m)&&m.amb==='casa');
   return `${vVault()}
-  <div class="kpis">${kpi('Gastado en la casa',fmt(t),meta?`${Math.round(t/meta*100)}% del presupuesto`:'')}${kpi('Queda del presupuesto',meta?fmt(meta-t):'—',meta?`de ${fmt(meta)}`:'Ponlo en Ajustes',meta&&meta-t<0)}</div>
   ${cardFijos('casa')}
   <div class="side"><section class="card"><h2>Movimientos</h2>${listaMovs(todo,'casa')}</section>
   <section class="card"><h2>Gastos por categoría</h2>${bars(porCat(g),'var(--pri)')}</section></div>`;
+}
+// Resumen por día: qué se gastó cada día, el total del día y el promedio diario del mes.
+function porDia(arr){
+  const dias={};
+  for(const m of arr)(dias[m.fecha]=dias[m.fecha]||[]).push(m);
+  const fechas=Object.keys(dias).sort().reverse(),t=suma(arr);
+  const act=hoy().slice(0,7),n=ym<act?ultimoDia(ym):ym===act?+hoy().slice(8):0;
+  const cab=fechas.length?`<p class="lead">${n?`Promedio por día: <b>${fmt(t/n)}</b> (${fmt(t)} en ${n} ${n===1?'día':'días'})`:`Total programado: <b>${fmt(t)}</b>`}</p>`:'';
+  const lista=fechas.map((f,i)=>`<details class="dg"${i===0?' open':''}><summary><span>${esc(diaNombre(f))}</span><b>${fmt(suma(dias[f]))}</b></summary>
+    <ul>${dias[f].map(m=>`<li><span>${esc(m.desc||m.cat)}${m.desc?` <small>${esc(m.cat)}</small>`:''}</span><span>${fmt(m.monto)}</span></li>`).join('')}</ul></details>`).join('');
+  return `<section class="card" style="margin-bottom:22px"><h2>Gasto por día</h2>${fechas.length?cab+lista:vacio('Todavía no hay gastos este mes.')}</section>`;
 }
 function vPersonal(k){
   const todo=lista(m=>delMes(m)&&m.amb===k),arr=todo.filter(m=>m.tipo!=='aporte'),t=suma(arr),pres=+cfg['pres'+(k==='diego'?'Diego':'Ali')]||0,otro=k==='diego'?'ali':'diego';
@@ -861,16 +866,14 @@ function vPersonal(k){
     ${pres?`<p class="sub" style="margin-top:8px">${t>pres?`Pasó su límite del mes por ${fmt(t-pres)}`:`Límite del mes: quedan ${fmt(pres-t)} de ${fmt(pres)}`}</p>`:''}
     <div class="vacts"><button class="w" data-add="${k}" data-tipo="aporte">${svg('plus')}Depositar</button><button class="t" data-add="${k}" data-tipo="gasto">${svg('cart')}Gasto de ${P[k].n}</button></div>
   </section>
-  ${cardFijos(k)}
-  <div class="side"><section class="card"><h2>Movimientos</h2>${listaMovs(todo,k)}</section><section class="card"><h2>En qué se va</h2>${bars(porCat(arr),P[k].c)}</section></div>`;
+  <div class="side" style="margin-bottom:22px"><section class="card"><h2>Movimientos</h2>${listaMovs(todo,k)}</section><section class="card"><h2>En qué se va</h2>${bars(porCat(arr),P[k].c)}</section></div>
+  ${porDia(arr)}
+  ${cardFijos(k)}`;
 }
 function vAjustes(){
-  const p=pct(),f=(n,l,h='')=>`<label>${l}<input name="${n}" type="number" inputmode="decimal" step="0.01" min="0" value="${+cfg[n]||0}">${h?`<small>${h}</small>`:''}</label>`;
+  const f=(n,l,h='')=>`<label>${l}<input name="${n}" type="number" inputmode="decimal" step="0.01" min="0" value="${+cfg[n]||0}">${h?`<small>${h}</small>`:''}</label>`;
   return `<div class="settings">
-  <form class="card settings" id="cfgForm"><h2 style="margin:0">Ingresos y presupuesto</h2>
-    <p class="lead" style="margin:0">Con los ingresos se calcula qué parte de la casa pone cada uno. Hoy: Diego ${Math.round(p.diego*100)}% y Ali ${Math.round(p.ali*100)}%.</p>
-    <div class="row2">${f('ingDiego','Ingreso de Diego (S/)')}${f('ingAli','Ingreso de Ali (S/)')}</div>
-    ${f('metaCasa','Presupuesto mensual de la casa (S/)')}
+  <form class="card settings" id="cfgForm"><h2 style="margin:0">Límites personales</h2>
     <div class="row2">${f('presDiego','Límite personal de Diego','0 = sin límite')}${f('presAli','Límite personal de Ali','0 = sin límite')}</div>
     <button class="pri" type="submit">Guardar ajustes</button></form>
   <div class="card settings"><h2 style="margin:0">¿Quién usa este dispositivo?</h2>
@@ -943,9 +946,9 @@ function vPush(){
     instalar:'<p class="lead" style="margin:0">Para recibir avisos en el iPhone, primero agrega la app a tu inicio: en Safari toca <b>Compartir › Agregar a inicio</b> y ábrela desde ese ícono. Luego vuelve aquí.</p>',
     nosoporta:'<p class="lead" style="margin:0">Este navegador no permite notificaciones. En iPhone, usa la app agregada a tu inicio (iOS 16.4 o más nuevo).</p>',
     bloqueado:'<p class="lead" style="margin:0">Las notificaciones están bloqueadas. Actívalas en <b>Ajustes del iPhone › Notificaciones › Finanzas</b> y vuelve a abrir la app.</p>',
-    apagado:`<p class="lead" style="margin:0">Te avisamos en este celular cuando el otro registre un gasto o depósito de la casa, y los días de pago (8 a. m.): los de la casa y los de ${esc(quienN)}.</p>
+    apagado:`<p class="lead" style="margin:0">Te avisamos en este celular cuando se registre un gasto o depósito de la casa, y los días de pago (8 a. m.): los de la casa y los de ${esc(quienN)}.</p>
       <button class="pri" id="pushOn" ${push.ocupado?'disabled':''}>${svg('bell')}${push.ocupado?'Activando…':'Activar notificaciones'}</button>`,
-    activo:`<p class="lead" style="margin:0"><span class="tag ok">${svg('check','i fi')}Activadas</span> en este celular para ${esc(quienN)}. Llegan los gastos y depósitos de la casa que registre el otro, y los pagos a las 8 a. m., aunque la app esté cerrada.</p>
+    activo:`<p class="lead" style="margin:0"><span class="tag ok">${svg('check','i fi')}Activadas</span> en este celular para ${esc(quienN)}. Llegan los gastos y depósitos de la casa que registre cualquiera de los dos, y los pagos a las 8 a. m., aunque la app esté cerrada.</p>
       <div class="row2" style="white-space:nowrap"><button id="pushTest" ${push.ocupado?'disabled':''}>${svg('bell')}Enviar prueba</button><button class="ghost" id="pushOff" ${push.ocupado?'disabled':''}>Desactivar</button></div>`
   }[push.estado]||'';
   return `<div class="card settings"><h2 style="margin:0;display:flex;align-items:center;gap:8px">${svg('bell')}Avisos de pagos</h2>${cuerpo}${push.msg?`<p class="lead" role="status" style="margin:0;font-size:14px">${esc(push.msg)}</p>`:''}</div>`;

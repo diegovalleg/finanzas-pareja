@@ -142,11 +142,11 @@ function guardarMov_(m) {
   return !n;
 }
 
-// Notifica a los celulares del otro: quién, cuánto, en qué y cuánto queda en la cuenta.
+// Notifica a los dos (también a quien lo registró): quién, cuánto, en qué y cuánto queda en la cuenta.
 function avisarMovimiento_(m, por) {
   const autor = por === 'ali' || por === 'diego' ? por : m.persona;
   const subs = suscripciones_();
-  const eps = Object.keys(subs).filter(ep => subs[ep].persona !== autor);
+  const eps = Object.keys(subs);
   if (!eps.length) return;
   const aporte = m.tipo === 'aporte';
   const saldo = leerMovs_().filter(x => x.amb === 'casa')
